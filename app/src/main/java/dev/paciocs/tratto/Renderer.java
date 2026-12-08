@@ -85,6 +85,12 @@ public final class Renderer {
     }
 
     public static synchronized void drawItems(Canvas c, Page p, Images images, Playback pb) {
+        boolean was = darkPaper;
+        darkPaper = p.isDark();
+        try { drawItemsIn(c, p, images, pb); } finally { darkPaper = was; }
+    }
+
+    private static void drawItemsIn(Canvas c, Page p, Images images, Playback pb) {
         // evidenziatore sotto all'inchiostro
         for (Item it : p.items) {
             if (it instanceof Stroke && ((Stroke) it).tool == Stroke.HIGHLIGHTER) {
@@ -118,6 +124,7 @@ public final class Renderer {
         c.save();
         c.translate(t.x, t.y);
         android.text.StaticLayout l = t.layout();
+        l.getPaint().setColor(ink(t.color));
         if ((t.style & TextItem.HIGHLIGHT) != 0) {
             fill.setShader(null);
             fill.setColor(TextItem.HIGHLIGHT_COLOR);
@@ -145,6 +152,25 @@ public final class Renderer {
 
     // ---------------- tratti ----------------
 
+    /**
+     * Inchiostro adattivo: sulle carte scure i colori scuri (che non si vedrebbero) diventano chiari, mantenendo
+     * la tinta: il nero diventa bianco, il blu scuro un blu chiaro. I colori già visibili restano come sono.
+     */
+    public static boolean darkPaper;
+
+    static int ink(int c) {
+        if (!darkPaper) return c;
+        int r = (c >> 16) & 255, g = (c >> 8) & 255, b = c & 255;
+        float lum = (0.2126f * r + 0.7152f * g + 0.0722f * b) / 255f;
+        if (lum >= 0.38f) return c;
+        float[] hsv = new float[3];
+        android.graphics.Color.RGBToHSV(r, g, b, hsv);
+        // luminosità ribaltata: più era scuro, più diventa chiaro
+        hsv[2] = Math.min(1f, 0.62f + (0.38f - lum) / 0.38f * 0.33f);
+        hsv[1] = Math.min(hsv[1], 0.65f);
+        return (c & 0xFF000000) | (android.graphics.Color.HSVToColor(hsv) & 0x00FFFFFF);
+    }
+
     private static int withAlpha(int color, float mul) {
         int a = Math.round(Color.alpha(color) * mul);
         return (color & 0x00FFFFFF) | (Math.max(0, Math.min(255, a)) << 24);
@@ -164,7 +190,7 @@ public final class Renderer {
             stroke.setMaskFilter(null);
             stroke.setStrokeCap(Paint.Cap.SQUARE);
             stroke.setStrokeWidth(s.width);
-            stroke.setColor(withAlpha(s.color, 0.38f * alpha));
+            stroke.setColor(withAlpha(ink(s.color), 0.38f * alpha));
             c.drawPath(s.path(), stroke);
             stroke.setStrokeCap(Paint.Cap.ROUND);
             return;
@@ -180,7 +206,7 @@ public final class Renderer {
                 Matrix m = new Matrix(); m.setScale(0.6f, 0.6f);
                 sh.setLocalMatrix(m);
                 p.setShader(sh);
-                p.setColor(withAlpha(s.color, 0.92f * alpha));
+                p.setColor(withAlpha(ink(s.color), 0.92f * alpha));
                 c.drawPath(s.path(), p);
                 break;
             }
@@ -189,7 +215,7 @@ public final class Renderer {
                 Matrix m = new Matrix(); m.setScale(1.3f, 1.3f);
                 sh.setLocalMatrix(m);
                 p.setShader(sh);
-                p.setColor(withAlpha(s.color, 0.95f * alpha));
+                p.setColor(withAlpha(ink(s.color), 0.95f * alpha));
                 c.drawPath(s.path(), p);
                 break;
             }
@@ -210,24 +236,24 @@ public final class Renderer {
                 break;
             }
             case Stroke.GLITTER: {
-                p.setColor(withAlpha(s.color, alpha));
+                p.setColor(withAlpha(ink(s.color), alpha));
                 c.drawPath(s.path(), p);
-                sparkles(c, s, mix(s.color, 0xFFFFFFFF, 0.75f), mix(s.color, 0xFF000000, 0.35f), alpha, 1);
+                sparkles(c, s, mix(ink(s.color), 0xFFFFFFFF, 0.75f), mix(ink(s.color), 0xFF000000, 0.35f), alpha, 1);
                 break;
             }
             case Stroke.NEON: {
                 stroke.setStrokeWidth(s.width * 2.2f);
                 stroke.setMaskFilter(new BlurMaskFilter(Math.max(1f, s.width * 1.4f), BlurMaskFilter.Blur.NORMAL));
-                stroke.setColor(withAlpha(s.color, 0.85f * alpha));
+                stroke.setColor(withAlpha(ink(s.color), 0.85f * alpha));
                 c.drawPath(s.path(), stroke);
                 stroke.setMaskFilter(null);
                 stroke.setStrokeWidth(s.width * 0.55f);
-                stroke.setColor(withAlpha(mix(s.color, 0xFFFFFFFF, 0.7f), alpha));
+                stroke.setColor(withAlpha(mix(ink(s.color), 0xFFFFFFFF, 0.7f), alpha));
                 c.drawPath(s.path(), stroke);
                 break;
             }
             default:
-                p.setColor(withAlpha(s.color, alpha));
+                p.setColor(withAlpha(ink(s.color), alpha));
                 c.drawPath(s.path(), p);
         }
         p.setShader(null);

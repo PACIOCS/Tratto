@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Colori di Tratto per i componenti di sistema (finestre, interruttori, cursori, campi di testo) -->
+    <style name="Tratto.Light" parent="@android:style/Theme.Material.Light.NoActionBar">
+        <item name="android:colorAccent">#FF1E63C4</item>
+        <item name="android:colorPrimary">#FFFFFFFF</item>
+        <item name="android:colorPrimaryDark">#FFFFFFFF</item>
+        <item name="android:colorControlActivated">#FF1E63C4</item>
+        <item name="android:colorControlHighlight">#1F000000</item>
+        <item name="android:textColorHighlight">#551E63C4</item>
+        <item name="android:alertDialogTheme">@style/Tratto.Dialog.Light</item>
+        <item name="android:dialogTheme">@style/Tratto.Dialog.Light</item>
+    </style>
+
+    <style name="Tratto.Dark" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:colorAccent">#FF79A8F2</item>
+        <item name="android:colorPrimary">#FF1C1C1F</item>
+        <item name="android:colorPrimaryDark">#FF1C1C1F</item>
+        <item name="android:colorControlActivated">#FF79A8F2</item>
+        <item name="android:colorControlHighlight">#33FFFFFF</item>
+        <item name="android:textColorHighlight">#5579A8F2</item>
+        <item name="android:alertDialogTheme">@style/Tratto.Dialog.Dark</item>
+        <item name="android:dialogTheme">@style/Tratto.Dialog.Dark</item>
+    </style>
+
+    <style name="Tratto.Dialog.Light" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg_light</item>
+        <item name="android:colorBackground">#FFFFFFFF</item>
+        <item name="android:colorAccent">#FF1E63C4</item>
+        <item name="android:colorControlActivated">#FF1E63C4</item>
+        <item name="android:textColorPrimary">#FF1C1C1F</item>
+        <item name="android:textColorSecondary">#FF6C6C72</item>
+        <item name="android:textColorAlertDialogListItem">#FF1C1C1F</item>
+        <item name="android:windowTitleStyle">@style/Tratto.DialogTitle.Light</item>
+        <item name="android:buttonBarButtonStyle">@style/Tratto.DialogButton.Light</item>
+    </style>
+
+    <style name="Tratto.Dialog.Dark" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:windowBackground">@drawable/dialog_bg_dark</item>
+        <item name="android:colorBackground">#FF1C1C1F</item>
+        <item name="android:colorAccent">#FF79A8F2</item>
+        <item name="android:colorControlActivated">#FF79A8F2</item>
+        <item name="android:textColorPrimary">#FFECECEF</item>
+        <item name="android:textColorSecondary">#FFA2A2AA</item>
+        <item name="android:textColorAlertDialogListItem">#FFECECEF</item>
+        <item name="android:windowTitleStyle">@style/Tratto.DialogTitle.Dark</item>
+        <item name="android:buttonBarButtonStyle">@style/Tratto.DialogButton.Dark</item>
+    </style>
+
+    <style name="Tratto.DialogTitle.Light" parent="@android:style/TextAppearance.Material.DialogWindowTitle">
+        <item name="android:textColor">#FF1C1C1F</item>
+        <item name="android:textSize">19sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <style name="Tratto.DialogTitle.Dark" parent="@android:style/TextAppearance.Material.DialogWindowTitle">
+        <item name="android:textColor">#FFECECEF</item>
+        <item name="android:textSize">19sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <style name="Tratto.DialogButton.Light" parent="@android:style/Widget.Material.Button.Borderless.Colored">
+        <item name="android:textColor">#FF1E63C4</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+
+    <style name="Tratto.DialogButton.Dark" parent="@android:style/Widget.Material.Button.Borderless.Colored">
+        <item name="android:textColor">#FF79A8F2</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">15sp</item>
+        <item name="android:fontFamily">sans-serif-medium</item>
+    </style>
+</resources>

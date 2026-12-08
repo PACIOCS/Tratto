@@ -259,8 +259,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
 
         selectionBar = new LinearLayout(this);
         selectionBar.setOrientation(LinearLayout.HORIZONTAL);
-        selectionBar.setBackground(Ui.round(Ui.CONTEXT_BAR, dp(12)));
-        selectionBar.setElevation(dp(6));
+        selectionBar.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(20)));
+        selectionBar.setElevation(dp(8));
         selectionBar.setPadding(dp(4), dp(2), dp(4), dp(2));
         selectionBar.setVisibility(View.GONE);
         addSelAction("In testo", this::convertSelectionToText);
@@ -666,9 +666,10 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     }
 
     private void addSelAction(String label, Runnable r) {
-        TextView t = Ui.text(this, label, 14, 0xFFFFFFFF);
+        TextView t = Ui.text(this, label, 14, label.equals("Elimina") ? Ui.DANGER : Ui.INK);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(12), 0, dp(12), 0);
+        t.setForeground(menuRipple());
         t.setOnClickListener(v -> r.run());
         selectionBar.addView(t, new LinearLayout.LayoutParams(-2, -1));
     }
@@ -768,8 +769,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             l.setOnClickListener(v -> showToolOptions(CanvasView.TOOL_TEXT, v));
             widthRow.addView(l);
         }
-        if (toolButtons[CanvasView.TOOL_PEN] != null) toolButtons[CanvasView.TOOL_PEN].setBadgeColor(canvas.shownColor(canvas.penColor));
-        if (toolButtons[CanvasView.TOOL_HIGHLIGHTER] != null) toolButtons[CanvasView.TOOL_HIGHLIGHTER].setBadgeColor(canvas.shownColor(canvas.hlColor));
+        if (toolButtons[CanvasView.TOOL_PEN] != null) toolButtons[CanvasView.TOOL_PEN].setBadgeColor(uiInk(canvas.penColor));
+        if (toolButtons[CanvasView.TOOL_HIGHLIGHTER] != null) toolButtons[CanvasView.TOOL_HIGHLIGHTER].setBadgeColor(uiInk(canvas.hlColor));
         bShapes.setActive(canvas.shapeAuto);
     }
 
@@ -779,6 +780,23 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     }
 
     /** Pallino colore nella barra. */
+    private static double luminance(int c) {
+        double[] v = {((c >> 16) & 255) / 255.0, ((c >> 8) & 255) / 255.0, (c & 255) / 255.0};
+        for (int i = 0; i < 3; i++) v[i] = v[i] <= 0.03928 ? v[i] / 12.92 : Math.pow((v[i] + 0.055) / 1.055, 2.4);
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2];
+    }
+
+    /**
+     * Colore dell'inchiostro come si vede nelle anteprime dei menu: se sul fondo del pannello non si vedrebbe
+     * (nero in modalità scura, bianco in quella chiara) si usa il suo opposto.
+     */
+    private int uiInk(int c) {
+        int s = canvas.shownColor(c);
+        double a = luminance(s), b = luminance(Ui.SURFACE);
+        double ratio = (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
+        return ratio < 1.6 ? (CanvasView.invertColor(s) & 0x00FFFFFF) | (s & 0xFF000000) : s;
+    }
+
     private View swatch(int color, boolean selected, View.OnClickListener click, View.OnLongClickListener longClick) {
         View v = new View(this) {
             final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -795,7 +813,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
                 c.drawCircle(cx, cy, r, p);
                 p.setStyle(Paint.Style.STROKE);
                 p.setStrokeWidth(dp(1));
-                p.setColor(0x33000000);
+                p.setColor(Ui.dark ? 0x66FFFFFF : 0x33000000);
                 c.drawCircle(cx, cy, r, p);
             }
         };
@@ -839,13 +857,16 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     // ----------------------------------------------------------------- popup
 
     private PopupWindow popup(View anchor, View content) {
-        content.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, 1, dp(14)));
-        content.setElevation(dp(8));
+        content.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(16)));
+        content.setClipToOutline(true);
         PopupWindow pw = new PopupWindow(content, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true);
         pw.setOutsideTouchable(true);
-        pw.setElevation(dp(10));
+        pw.setElevation(dp(12));
         pw.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
-        pw.showAsDropDown(anchor, 0, dp(4));
+        int[] loc = new int[2];
+        anchor.getLocationInWindow(loc);
+        boolean right = loc[0] + anchor.getWidth() / 2 > getWindow().getDecorView().getWidth() / 2;
+        pw.showAsDropDown(anchor, 0, dp(6), right ? Gravity.END : Gravity.START);
         return pw;
     }
 
@@ -857,16 +878,18 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     }
 
     private TextView heading(String s) {
-        TextView t = Ui.text(this, s, 13, Ui.MUTED);
+        TextView t = Ui.text(this, s, 12, Ui.MUTED);
         t.setTypeface(Ui.MEDIUM);
-        t.setPadding(0, dp(12), 0, dp(8));
+        t.setPadding(0, dp(8), 0, dp(8));
         return t;
     }
 
     private TextView chip(String label, boolean selected, View.OnClickListener l) {
         TextView t = Ui.text(this, label, 14, selected ? Ui.ACCENT : Ui.INK);
-        t.setPadding(dp(12), dp(8), dp(12), dp(8));
-        t.setBackground(selected ? Ui.round(Ui.ACCENT_SOFT, dp(10)) : Ui.outline(Ui.SURFACE, Ui.LINE, 1, dp(10)));
+        t.setPadding(dp(14), dp(8), dp(14), dp(8));
+        if (selected) t.setTypeface(Ui.MEDIUM);
+        t.setBackground(selected ? Ui.round(Ui.ACCENT_SOFT, dp(16)) : Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(16)));
+        t.setForeground(menuRipple());
         t.setOnClickListener(l);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, -2);
         lp.setMargins(0, 0, dp(8), dp(8));
@@ -1200,7 +1223,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             name = Stroke.STYLE_NAMES[style];
             sample = new Stroke();
             sample.style = style;
-            sample.color = style == Stroke.NEON ? 0xFF00B8D4 : canvas.penColor;
+            sample.color = style == Stroke.NEON ? 0xFF00B8D4 : uiInk(canvas.penColor);
             sample.width = 5f;
             for (int i = 0; i <= 40; i++) {
                 float x = 8 + i * 3.6f;
@@ -2000,9 +2023,9 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         PopupWindow pw = new PopupWindow(sv, w, h, true);
         pw.setOutsideTouchable(true);
         pw.setElevation(dp(12));
-        pw.setBackgroundDrawable(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(14)));
+        pw.setBackgroundDrawable(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(16)));
         boolean right = loc[0] + anchor.getWidth() / 2 > decor.getWidth() / 2;
-        pw.showAsDropDown(anchor, 0, dp(4), right ? Gravity.END : Gravity.START);
+        pw.showAsDropDown(anchor, 0, dp(6), right ? Gravity.END : Gravity.START);
         return pw;
     }
 

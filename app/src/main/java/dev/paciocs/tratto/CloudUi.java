@@ -283,13 +283,13 @@ public final class CloudUi {
                         List<Gemini.ModelInfo> ms = Gemini.listModels(k);
                         post(a, () -> {
                             Gemini.setApiKey(a, k);
-                            if (!ms.isEmpty()) {
+                            if (!Gemini.auto(a)) {
                                 boolean have = false;
                                 for (Gemini.ModelInfo m : ms) if (m.name.equals(Gemini.model(a))) have = true;
-                                if (!have) Gemini.setModel(a, ms.get(0).name);
+                                if (!have) Gemini.setModel(a, "");
                             }
                             d.dismiss();
-                            Ui.toast(a, "Chiave salvata" + (ms.isEmpty() ? "" : " · modello " + ms.get(0).label));
+                            Ui.toast(a, "Chiave salvata");
                             if (then != null) then.run();
                         });
                     } catch (Throwable ex) {
@@ -309,16 +309,22 @@ public final class CloudUi {
                 List<Gemini.ModelInfo> ms = Gemini.listModels(Gemini.apiKey(a));
                 post(a, () -> {
                     if (ms.isEmpty()) { Ui.toast(a, "Nessun modello disponibile"); return; }
-                    String[] names = new String[ms.size()];
-                    int cur = -1;
-                    for (int i = 0; i < names.length; i++) {
-                        names[i] = ms.get(i).label + (i == 0 ? "  (consigliato)" : "");
-                        if (ms.get(i).name.equals(Gemini.model(a))) cur = i;
+                    // in automatico l'app sceglie a ogni richiesta; si possono fissare solo i modelli più recenti
+                    double newest = 0;
+                    for (Gemini.ModelInfo m : ms) newest = Math.max(newest, Gemini.version(m.name));
+                    java.util.ArrayList<Gemini.ModelInfo> recent = new java.util.ArrayList<>();
+                    for (Gemini.ModelInfo m : ms) if (Gemini.version(m.name) >= Math.floor(newest)) recent.add(m);
+                    String[] names = new String[recent.size() + 1];
+                    names[0] = "Automatico (consigliato): Flash o Pro in base alla richiesta";
+                    int cur = Gemini.auto(a) ? 0 : -1;
+                    for (int i = 0; i < recent.size(); i++) {
+                        names[i + 1] = recent.get(i).label;
+                        if (recent.get(i).name.equals(Gemini.model(a))) cur = i + 1;
                     }
                     new AlertDialog.Builder(a).setTitle("Modello di Gemini")
                             .setSingleChoiceItems(names, cur, (d, w) -> {
                                 d.dismiss();
-                                Gemini.setModel(a, ms.get(w).name);
+                                Gemini.setModel(a, w == 0 ? "" : recent.get(w - 1).name);
                                 if (after != null) after.run();
                             })
                             .setNegativeButton("Annulla", null).show();
@@ -330,8 +336,8 @@ public final class CloudUi {
     }
 
     public static String modelLabel(Activity a) {
-        String m = Gemini.model(a);
-        return m.isEmpty() ? "Automatico" : m.replace("models/", "");
+        if (Gemini.auto(a)) return "Automatico: l'ultimo Gemini, Flash o Pro in base alla richiesta";
+        return Gemini.model(a).replace("models/", "");
     }
 
     public static void openUrl(Activity a, String url) {

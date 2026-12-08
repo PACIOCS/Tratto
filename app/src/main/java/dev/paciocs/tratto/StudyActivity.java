@@ -517,6 +517,9 @@ public class StudyActivity extends Activity {
                         t.text("user".equals(m.role) ? m.sent() : m.text);
                         req.turns.add(t);
                     }
+                    java.util.ArrayList<String> asked = new java.util.ArrayList<>();
+                    for (StudyStore.Message m : chat.messages) if ("user".equals(m.role) && !m.error) asked.add(m.sent());
+                    req.effort = StudyTools.effortFor(asked, pages == null ? 0 : pages.jpegBase64.size());
                     final long[] last = {0};
                     String full = Gemini.stream(this, req, cancel, soFar -> {
                         long now = System.currentTimeMillis();

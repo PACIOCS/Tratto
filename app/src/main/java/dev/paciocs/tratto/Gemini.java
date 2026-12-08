@@ -36,7 +36,12 @@ public final class Gemini {
     public static boolean configured(Context c) { return !apiKey(c).isEmpty(); }
 
     /** Nome completo del modello ("models/…"), "" se non ancora scelto. */
-    public static String model(Context c) { return Settings.prefs(c).getString("gemini_model", ""); }
+    public static String model(Context c) {
+        android.content.SharedPreferences p = Settings.prefs(c);
+        // dalla 0.9.3 si parte in automatico (prima veniva fissato un modello, spesso di una generazione vecchia)
+        if (!p.getBoolean("gemini_auto_v2", false)) p.edit().putBoolean("gemini_auto_v2", true).remove("gemini_model").apply();
+        return p.getString("gemini_model", "");
+    }
     public static void setModel(Context c, String m) { Settings.prefs(c).edit().putString("gemini_model", m).apply(); }
 
     /** L'utente ha già letto l'avviso su cosa viene inviato a Google. */
@@ -117,25 +122,99 @@ public final class Gemini {
 
     private static List<ModelInfo> cachedModels;
     private static String cachedFor;
+    /** Modelli che con questa chiave non sono disponibili (quota zero): saltati per un giorno. */
+    private static final java.util.Set<String> bad = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
+    private static long badSince;
 
-    /** Il modello scelto, poi gli altri consigliati: per ripiegare se uno non è disponibile. */
-    private static List<String> candidates(Context c, String key) throws IOException {
+    /** Impegno richiesto: deciso dall'app in base alla complessità della richiesta. */
+    public static final int LOW = 0, MEDIUM = 1, HIGH = 2;
+
+    /** Modalità automatica: l'app sceglie modello e ragionamento a ogni richiesta. */
+    public static boolean auto(Context c) { String m = model(c); return m.isEmpty() || m.equals("auto"); }
+
+    static double version(String name) {
+        Matcher m = VER.matcher(name.toLowerCase(java.util.Locale.ROOT));
+        if (!m.find()) return 0;
+        try { return Double.parseDouble(m.group(1)); } catch (NumberFormatException e) { return 0; }
+    }
+
+    private static String kind(String name) {
+        String n = name.toLowerCase(java.util.Locale.ROOT);
+        if (n.contains("flash-lite") || n.contains("flash_lite")) return "lite";
+        if (n.contains("flash")) return "flash";
+        if (n.contains("pro")) return "pro";
+        return "";
+    }
+
+    private static List<ModelInfo> models(String key) throws IOException {
+        synchronized (Gemini.class) {
+            if (cachedModels == null || !key.equals(cachedFor)) { cachedModels = listModels(key); cachedFor = key; }
+            if (System.currentTimeMillis() - badSince > 24L * 3600 * 1000) { bad.clear(); badSince = System.currentTimeMillis(); }
+            return cachedModels;
+        }
+    }
+
+    /** Il migliore di quel tipo nell'ultima generazione disponibile (versione più alta; stabile prima di anteprima). */
+    private static String best(List<ModelInfo> ms, String kind, double minVersion) {
+        String pick = null;
+        double pv = -1;
+        boolean pPreview = true;
+        for (ModelInfo m : ms) {
+            if (!kind.equals(kind(m.name)) || bad.contains(m.name)) continue;
+            String n = m.name.toLowerCase(java.util.Locale.ROOT);
+            if (n.contains("gemma") || n.contains("thinking") || n.contains("learnlm") || n.contains("tts")) continue;
+            double v = version(m.name);
+            if (v < minVersion) continue;
+            boolean preview = n.contains("preview") || n.contains("exp");
+            boolean better = pick == null || v > pv || (v == pv && pPreview && !preview)
+                    || (v == pv && preview == pPreview && n.length() < pick.length());
+            if (better) { pick = m.name; pv = v; pPreview = preview; }
+        }
+        return pick;
+    }
+
+    /**
+     * Modelli da provare, in ordine. In automatico: solo l'ultima generazione di Gemini, il "pro" per le richieste
+     * impegnative, il "flash" per le normali e il "flash-lite" per le semplici, poi gli altri della stessa generazione.
+     */
+    private static List<String> candidates(Context c, String key, int effort) throws IOException {
         ArrayList<String> out = new ArrayList<>();
-        String cur = model(c);
-        if (!cur.isEmpty()) out.add(cur);
-        try {
-            synchronized (Gemini.class) {
-                if (cachedModels == null || !key.equals(cachedFor)) { cachedModels = listModels(key); cachedFor = key; }
+        List<ModelInfo> ms;
+        try { ms = models(key); }
+        catch (IOException e) {
+            if (!auto(c)) { out.add(model(c)); return out; }
+            throw e;
+        }
+        if (!auto(c)) out.add(model(c));
+        double newest = 0;
+        for (ModelInfo m : ms) if (!kind(m.name).isEmpty()) newest = Math.max(newest, version(m.name));
+        // l'ultima generazione: la versione più alta e le sue sottoversioni (es. 3 e 3.1)
+        double min = Math.floor(newest);
+        String[] order = effort == HIGH ? new String[]{"pro", "flash", "lite"}
+                : effort == LOW ? new String[]{"lite", "flash", "pro"} : new String[]{"flash", "pro", "lite"};
+        for (String k : order) {
+            String b = best(ms, k, min);
+            if (b != null && !out.contains(b)) out.add(b);
+        }
+        if (out.isEmpty()) {
+            // nessun modello dell'ultima generazione disponibile: il più recente che c'è
+            for (String k : order) {
+                String b = best(ms, k, 0);
+                if (b != null && !out.contains(b)) out.add(b);
             }
-            for (ModelInfo m : cachedModels) {
-                if (out.size() >= 4) break;
-                if (!out.contains(m.name)) out.add(m.name);
-            }
-        } catch (IOException e) {
-            if (out.isEmpty()) throw e;
         }
         if (out.isEmpty()) throw new IOException("Nessun modello Gemini disponibile per questa chiave");
         return out;
+    }
+
+    /** Nome leggibile del modello che si userebbe ora (per le impostazioni). */
+    public static String describeAuto(Context c) {
+        List<ModelInfo> ms = cachedModels;
+        if (ms == null) return "Automatico: sceglie l'ultimo Gemini adatto alla richiesta";
+        double newest = 0;
+        for (ModelInfo m : ms) if (!kind(m.name).isEmpty()) newest = Math.max(newest, version(m.name));
+        String v = newest == Math.floor(newest) ? String.valueOf((int) newest) : String.valueOf(newest);
+        return "Automatico: Gemini " + v + " Flash o Pro in base alla richiesta";
     }
 
     // ---------------------------------------------------------------- richieste
@@ -170,8 +249,16 @@ public final class Gemini {
         /** Se non null la risposta è JSON conforme a questo schema (sottoinsieme OpenAPI). */
         public JSONObject schema;
         public float temperature = -1;
+        /** Impegno (LOW, MEDIUM, HIGH): sceglie il modello in automatico e quanto ragionare. */
+        public int effort = MEDIUM;
 
-        JSONObject body() throws org.json.JSONException {
+        JSONObject body() throws org.json.JSONException { return body("", true); }
+
+        /**
+         * Corpo per quel modello. Dalla generazione 3 si regola il ragionamento ("thinkingLevel") e si lascia la
+         * temperatura predefinita: abbassarla peggiora le risposte (ripetizioni, errori) di questi modelli.
+         */
+        JSONObject body(String model, boolean thinking) throws org.json.JSONException {
             JSONObject b = new JSONObject();
             if (system != null) b.put("systemInstruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", system))));
             JSONArray cs = new JSONArray();
@@ -182,7 +269,10 @@ public final class Gemini {
                 gc.put("responseMimeType", "application/json");
                 gc.put("responseSchema", schema);
             }
-            if (temperature >= 0) gc.put("temperature", temperature);
+            boolean g3 = version(model) >= 3;
+            if (temperature >= 0 && !g3) gc.put("temperature", temperature);
+            if (thinking && g3) gc.put("thinkingConfig", new JSONObject().put("thinkingLevel", effort == LOW ? "low" : "high"));
+            else if (thinking && version(model) >= 2.5 && effort == HIGH) gc.put("thinkingConfig", new JSONObject().put("thinkingBudget", -1));
             if (gc.length() > 0) b.put("generationConfig", gc);
             return b;
         }
@@ -213,24 +303,35 @@ public final class Gemini {
         String key = apiKey(c);
         if (key.isEmpty()) throw new IOException("Manca la chiave API di Gemini (Impostazioni › Assistente AI)");
         Net.HttpError first = null;
-        for (String model : candidates(c, key)) {
-            try {
-                JSONObject r = Net.json(BASE + model + ":generateContent", "POST", headers(key), req.body());
-                adopt(c, model, first);
-                return textOf(r);
-            } catch (org.json.JSONException e) {
-                throw new IOException(e);
-            } catch (Net.HttpError e) {
-                if (!tryAnother(e)) throw e;
-                if (first == null) first = e;
+        for (String model : candidates(c, key, req.effort)) {
+            boolean thinking = true;
+            for (int attempt = 0; attempt < 2; attempt++) {
+                try {
+                    JSONObject r = Net.json(BASE + model + ":generateContent", "POST", headers(key), req.body(model, thinking));
+                    adopt(c, model, first);
+                    return textOf(r);
+                } catch (org.json.JSONException e) {
+                    throw new IOException(e);
+                } catch (Net.HttpError e) {
+                    // un modello che non accetta la regolazione del ragionamento: si riprova senza
+                    if (thinking && e.code == 400 && e.body != null && e.body.toLowerCase(java.util.Locale.ROOT).contains("thinking")) {
+                        thinking = false;
+                        continue;
+                    }
+                    if (!tryAnother(e)) throw e;
+                    if (unavailable(e)) bad.add(model);
+                    if (first == null) first = e;
+                    break;
+                }
             }
         }
+        if (first == null) throw new IOException("Gemini non ha risposto");
         throw first;
     }
 
     /** Un modello di riserva ha funzionato: se quello scelto non è proprio disponibile, si passa a questo. */
     private static void adopt(Context c, String model, Net.HttpError firstError) {
-        if (model.equals(model(c))) return;
+        if (auto(c) || model.equals(model(c))) return;
         if (model(c).isEmpty() || (firstError != null && unavailable(firstError))) setModel(c, model);
     }
 
@@ -254,12 +355,15 @@ public final class Gemini {
     public static String stream(Context c, Request req, AtomicBoolean cancel, StreamListener listener) throws IOException {
         String key = apiKey(c);
         if (key.isEmpty()) throw new IOException("Manca la chiave API di Gemini (Impostazioni › Assistente AI)");
-        byte[] body;
-        try { body = req.body().toString().getBytes(StandardCharsets.UTF_8); }
-        catch (org.json.JSONException e) { throw new IOException(e); }
         HttpURLConnection con = null;
         Net.HttpError first = null;
-        for (String model : candidates(c, key)) {
+        java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>(candidates(c, key, req.effort));
+        java.util.HashSet<String> noThinking = new java.util.HashSet<>();
+        while (!queue.isEmpty()) {
+            String model = queue.poll();
+            byte[] body;
+            try { body = req.body(model, !noThinking.contains(model)).toString().getBytes(StandardCharsets.UTF_8); }
+            catch (org.json.JSONException e) { throw new IOException(e); }
             HttpURLConnection k = Net.open(BASE + model + ":streamGenerateContent?alt=sse", "POST", headers(key));
             k.setDoOutput(true);
             k.setRequestProperty("Content-Type", "application/json; charset=utf-8");
@@ -269,7 +373,12 @@ public final class Gemini {
             if (code >= 200 && code < 300) { con = k; adopt(c, model, first); break; }
             try { Net.readText(k); } // lancia HttpError
             catch (Net.HttpError e) {
+                if (e.code == 400 && e.body != null && e.body.toLowerCase(java.util.Locale.ROOT).contains("thinking") && noThinking.add(model)) {
+                    queue.addFirst(model);
+                    continue;
+                }
                 if (!tryAnother(e)) throw e;
+                if (unavailable(e)) bad.add(model);
                 if (first == null) first = e;
             }
         }

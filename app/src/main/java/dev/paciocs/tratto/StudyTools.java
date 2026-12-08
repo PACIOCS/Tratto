@@ -22,7 +22,43 @@ public final class StudyTools {
             + "se qualcosa non c'è dillo chiaramente, e se aggiungi conoscenze tue distinguile dal materiale. "
             + "Se la scrittura a mano non si legge, dillo invece di inventare. "
             + "Usa Markdown semplice: titoli con #, elenchi, **grassetto**. Non usare LaTeX: scrivi le formule in testo "
-            + "con simboli Unicode (x², √, π, ≤, →, Δ). Sii chiaro, preciso e didattico.";
+            + "con simboli Unicode (x², √, π, ≤, →, Δ). Sii chiaro, preciso e didattico.\n\n"
+            + "Affidabilità, prima di tutto: non inventare mai fatti, definizioni, date, numeri, nomi, citazioni o fonti. "
+            + "Se non sei sicuro di qualcosa dillo esplicitamente («non ne sono sicuro», «da verificare sul libro») invece di "
+            + "tirare a indovinare. Nei calcoli e nelle dimostrazioni procedi per passaggi e ricontrolla il risultato prima di "
+            + "darlo. Se negli appunti c'è un errore, segnalalo con garbo e spiega la versione corretta. Non dire che hai fatto "
+            + "cose che non puoi fare (cercare online, aprire file, ricordare altre conversazioni). Se la domanda è ambigua "
+            + "chiedi un chiarimento breve.";
+
+    /** Strumenti che correggono o valutano: servono il modello più forte e il ragionamento al massimo. */
+    private static final java.util.Set<String> HIGH_TOOLS = new java.util.HashSet<>(java.util.Arrays.asList("exam", "check", "oral"));
+
+    private static final String[] HARD_WORDS = {
+            "dimostra", "dimostrazione", "teorema", "calcola", "risolvi", "esercizi", "esercizio", "derivat", "integral",
+            "equazion", "disequazion", "limite", "matrice", "probabilit", "formula", "problema", "perché", "perche",
+            "confronta", "analizza", "valuta", "correggi", "spiega", "differenza", "codice", "algoritmo", "programma",
+            "fisica", "chimica", "reazione", "bilancia", "traduci", "versione", "grammatica", "commenta", "tema", "saggio"};
+
+    /**
+     * Quanto è impegnativa la richiesta (per scegliere modello e ragionamento in automatico): le correzioni e
+     * le interrogazioni sono sempre al massimo, le domande brevi e semplici vanno col modello veloce.
+     */
+    public static int effortFor(java.util.List<String> userTexts, int pages) {
+        String last = userTexts.isEmpty() ? "" : userTexts.get(userTexts.size() - 1);
+        for (String t : userTexts)
+            for (Tool tool : TEXT_TOOLS) if (tool.prompt.equals(t) && HIGH_TOOLS.contains(tool.id)) return Gemini.HIGH;
+        for (Tool tool : TEXT_TOOLS) if (tool.prompt.equals(last)) return pages > 12 ? Gemini.HIGH : Gemini.MEDIUM;
+        String l = last.toLowerCase(java.util.Locale.ROOT);
+        int score = 0;
+        for (String w : HARD_WORDS) if (l.contains(w)) { score += 2; break; }
+        if (l.matches("(?s).*[0-9]+\\s*[-+*/^=<>²√∫].*")) score += 2;
+        if (last.length() > 300) score++;
+        if (pages >= 4) score++;
+        if (userTexts.size() > 6) score++;
+        if (score >= 2) return Gemini.HIGH;
+        if (score == 0 && last.length() < 60 && pages == 0) return Gemini.LOW;
+        return Gemini.MEDIUM;
+    }
 
     // ---------------------------------------------------------------- strumenti a testo
 
@@ -118,6 +154,7 @@ public final class StudyTools {
         r.schema = Gemini.object(Gemini.obj("score", Gemini.integer(), "correct", Gemini.obj("type", "BOOLEAN"), "feedback", Gemini.str()),
                 "score", "correct", "feedback");
         r.temperature = 0.2f;
+        r.effort = Gemini.HIGH;
         r.turns.add(new Gemini.Turn("user").text("Correggi la risposta di uno studente.\nDomanda: " + question
                 + "\nRisposta attesa: " + expected + "\nRisposta dello studente: " + given
                 + "\nDai un punteggio da 0 a 10, correct = true se il punteggio è almeno 6, e un commento breve e incoraggiante "

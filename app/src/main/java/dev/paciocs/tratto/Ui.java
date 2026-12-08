@@ -57,7 +57,7 @@ public final class Ui {
                 & android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES;
         boolean d = pref == THEME_DARK || (pref == THEME_SYSTEM && sysDark);
         setPalette(d);
-        a.setTheme(d ? android.R.style.Theme_Material_NoActionBar : android.R.style.Theme_Material_Light_NoActionBar);
+        a.setTheme(d ? R.style.Tratto_Dark : R.style.Tratto_Light);
     }
 
     /** Colori di barra di stato e navigazione coerenti col tema. Da chiamare dopo setContentView. */

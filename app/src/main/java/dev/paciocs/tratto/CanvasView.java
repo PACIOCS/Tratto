@@ -154,6 +154,11 @@ public class CanvasView extends View {
     public int shownColor(int c) {
         if (note == null || note.pages.isEmpty()) return c;
         Page p = note.pages.get(Math.min(currentPage(), note.pages.size() - 1));
+        if (p.isDark()) {
+            boolean was = Renderer.darkPaper;
+            Renderer.darkPaper = true;
+            try { return Renderer.ink(c); } finally { Renderer.darkPaper = was; }
+        }
         return inverted(p) ? (invertColor(c) & 0x00FFFFFF) | (c & 0xFF000000) : c;
     }
 
@@ -770,6 +775,12 @@ public class CanvasView extends View {
     private void drawLive(Canvas c) {
         Stroke s = live;
         if (s == null || s.n == 0) return;
+        boolean was = Renderer.darkPaper;
+        Renderer.darkPaper = inkPage >= 0 && inkPage < note.pages.size() && note.pages.get(inkPage).isDark();
+        try { drawLiveIn(c, s); } finally { Renderer.darkPaper = was; }
+    }
+
+    private void drawLiveIn(Canvas c, Stroke s) {
         if (liveChunksOf != s || shapeLocked || !chunkable(s)) { liveChunks.clear(); liveChunkEnd = 0; liveChunksOf = s; }
         if (shapeLocked || !chunkable(s)) {
             Renderer.drawStroke(c, s, 1f);
@@ -787,7 +798,7 @@ public class CanvasView extends View {
         pTail.setStyle(Paint.Style.STROKE);
         pTail.setStrokeCap(Paint.Cap.ROUND);
         pTail.setStrokeJoin(Paint.Join.ROUND);
-        pTail.setColor(s.color);
+        pTail.setColor(Renderer.ink(s.color));
         pTail.setStrokeWidth(Math.max(0.5f, s.isUniform() ? s.width : s.widthAt(s.n - 1)));
         Path path = new Path();
         path.moveTo(s.xs[s.n - 1], s.ys[s.n - 1]);
