@@ -352,7 +352,80 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         return l;
     }
 
-    private IconButton bMic, bPages;
+    private IconButton bMic, bPages, bMoreOpts;
+    private View quickRow, quickDivider;
+    private LinearLayout styleBox;
+    private boolean quickOpen = true;
+
+    /** Ritoccando lo strumento attivo si nascondono (o tornano) colori, spessori e opzioni. */
+    private void setQuickOpen(boolean open) {
+        quickOpen = open;
+        prefs.edit().putBoolean("quickOpen", open).apply();
+        if (quickRow != null) quickRow.setVisibility(open ? View.VISIBLE : View.GONE);
+        if (quickDivider != null) quickDivider.setVisibility(open ? View.VISIBLE : View.GONE);
+        if (!open && optionsOpen) setOptionsOpen(false);
+        else refreshOptions();
+    }
+
+    /** Anteprima del tipo di tratto corrente: toccandola si sceglie fra i tipi. */
+    private void refreshStyleBox() {
+        if (styleBox == null) return;
+        styleBox.removeAllViews();
+        if (canvas.tool != CanvasView.TOOL_PEN) { styleBox.setVisibility(View.GONE); return; }
+        styleBox.setVisibility(View.VISIBLE);
+        View b = new View(this) {
+            final Stroke sample = new Stroke();
+            { sample.width = 4f; }
+            @Override protected void onDraw(Canvas c) {
+                sample.clearPoints();
+                sample.style = canvas.penStyle;
+                sample.color = canvas.penStyle == Stroke.NEON ? 0xFF00B8D4 : uiInk(canvas.penColor);
+                for (int i = 0; i <= 24; i++) {
+                    float x = 6 + i * 3.5f, y = 16 + (float) Math.sin(i / 24.0 * Math.PI * 2) * 7;
+                    sample.add(x, y, 0.3f + 0.7f * (float) Math.sin(i / 24.0 * Math.PI));
+                }
+                c.save();
+                float sc = getWidth() / 96f;
+                c.scale(sc, sc);
+                Renderer.drawStroke(c, sample, 1f);
+                c.restore();
+            }
+        };
+        b.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(12)));
+        b.setForeground(menuRipple());
+        b.setContentDescription("Tipo di tratto: " + Stroke.STYLE_NAMES[canvas.penStyle]);
+        b.setOnClickListener(this::showStylePicker);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(64), dp(34));
+        lp.setMargins(dp(4), 0, dp(4), 0);
+        styleBox.addView(b, lp);
+        styleBox.addView(dockSep());
+    }
+
+    private void showStylePicker(View anchor) {
+        LinearLayout box = menuBox();
+        box.addView(menuHeading("Tipo di tratto"));
+        final PopupWindow[] pw = new PopupWindow[1];
+        GridLayout g = new GridLayout(this);
+        g.setColumnCount(2);
+        g.setPadding(dp(8), dp(4), dp(8), dp(4));
+        for (int st = 0; st < Stroke.STYLE_NAMES.length; st++) {
+            final int k = st;
+            PenPreview pv = new PenPreview(st, canvas.penStyle == st);
+            pv.setOnClickListener(v -> {
+                canvas.penStyle = k;
+                refreshSwatches();
+                refreshOptions();
+                if (pw[0] != null) pw[0].dismiss();
+            });
+            GridLayout.LayoutParams gl = new GridLayout.LayoutParams();
+            gl.width = dp(124);
+            gl.height = dp(52);
+            gl.setMargins(dp(4), dp(4), dp(4), dp(4));
+            g.addView(pv, gl);
+        }
+        box.addView(g);
+        pw[0] = showMenu(anchor, box, 288);
+    }
     private MaxWidthLayout toolCard;
 
     private void buildFloatingBars(FrameLayout stage) {
@@ -420,10 +493,15 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         toolCard.maxW = oneRow ? dp(W - 2 * (sideW + 2 * gap)) : dp(W - 2 * gap);
         toolStrip = buildToolStrip();
         toolCard.addView(scrollRow(toolStrip), new LinearLayout.LayoutParams(-1, dp(52)));
-        toolCard.addView(divider());
+        quickDivider = divider();
+        toolCard.addView(quickDivider);
         LinearLayout quick = new LinearLayout(this);
         quick.setOrientation(LinearLayout.HORIZONTAL);
         quick.setGravity(Gravity.CENTER);
+        // tipo di tratto, colori e spessori sulla stessa riga
+        styleBox = new LinearLayout(this);
+        styleBox.setGravity(Gravity.CENTER);
+        quick.addView(styleBox);
         swatchRow = new LinearLayout(this);
         swatchRow.setGravity(Gravity.CENTER);
         quick.addView(swatchRow);
@@ -434,7 +512,14 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         bFav = icon("star", this::showFavorites);
         bFav.setContentDescription("Penne preferite");
         quick.addView(bFav);
-        toolCard.addView(scrollRow(quick), new LinearLayout.LayoutParams(-1, dp(48)));
+        bMoreOpts = icon("settings", v -> setOptionsOpen(!optionsOpen));
+        bMoreOpts.setContentDescription("Altre opzioni dello strumento");
+        quick.addView(bMoreOpts);
+        quickRow = scrollRow(quick);
+        toolCard.addView(quickRow, new LinearLayout.LayoutParams(-1, dp(48)));
+        quickOpen = prefs.getBoolean("quickOpen", true);
+        quickRow.setVisibility(quickOpen ? View.VISIBLE : View.GONE);
+        quickDivider.setVisibility(quickOpen ? View.VISIBLE : View.GONE);
         toolCard.addView(buildOptionsPanel());
         int cardTop = oneRow ? gap : gap + 52 + 8;
         FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
@@ -524,9 +609,10 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     private IconButton toolButton(String name, String label, int t) {
         // strumento già attivo: apre o chiude le sue opzioni sotto il pannello
         IconButton b = icon(name, v -> {
-            if (canvas.tool == t) setOptionsOpen(!optionsOpen); else selectTool(t);
+            if (canvas.tool == t) setQuickOpen(!quickOpen);
+            else { selectTool(t); if (!quickOpen) setQuickOpen(true); }
         });
-        b.setOnLongClickListener(v -> { selectTool(t); setOptionsOpen(true); return true; });
+        b.setOnLongClickListener(v -> { selectTool(t); if (!quickOpen) setQuickOpen(true); setOptionsOpen(true); return true; });
         b.setContentDescription(label);
         toolButtons[t] = b;
         return b;
@@ -707,6 +793,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     }
 
     private void refreshSwatches() {
+        refreshStyleBox();
+        if (bMoreOpts != null) bMoreOpts.setActive(optionsOpen);
         swatchRow.removeAllViews();
         widthRow.removeAllViews();
         int t = canvas.tool;
@@ -1056,20 +1144,14 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     /** Ricostruisce la fascia delle opzioni per lo strumento attivo (o la nasconde). */
     private void refreshOptions() {
         if (optionsPanel == null || canvas == null) return;
-        optionsPanel.setVisibility(optionsOpen ? View.VISIBLE : View.GONE);
-        if (!optionsOpen) return;
+        optionsPanel.setVisibility(optionsOpen && quickOpen ? View.VISIBLE : View.GONE);
+        if (bMoreOpts != null) bMoreOpts.setActive(optionsOpen);
+        if (!optionsOpen || !quickOpen) return;
         LinearLayout o = optionsBar;
         o.removeAllViews();
         optionsPage = canvas.currentPage();
         switch (canvas.tool) {
             case CanvasView.TOOL_PEN: {
-                for (int s = 0; s < Stroke.STYLE_NAMES.length; s++) {
-                    final int st = s;
-                    PenPreview pv = new PenPreview(st, canvas.penStyle == st);
-                    pv.setOnClickListener(v -> { canvas.penStyle = st; refreshSwatches(); refreshOptions(); });
-                    o.addView(pv);
-                }
-                o.addView(optSep());
                 o.addView(optLabel("Spessore"));
                 TextView val = optValue(fmt1(canvas.penWidth));
                 o.addView(optSlider(300, (int) (canvas.penWidth * 10), 160, p -> {

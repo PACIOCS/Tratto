@@ -98,7 +98,7 @@ public final class CloudUi {
             box.removeAllViews();
             if (first) {
                 TextView t = Ui.text(a, "Nel tuo Drive troverai la cartella «Tratto» con dentro «PDF», le note da aprire ovunque, e «Backup», "
-                        + "i file per ripristinarle in Tratto; entrambe divise per materia come nell'app. Scegli come:", 14, Ui.MUTED);
+                        + "i file per ripristinarle in Tratto; con le stesse cartelle dell'app. Scegli come:", 14, Ui.MUTED);
                 t.setPadding(dp(a, 12), 0, dp(a, 12), dp(a, 4));
                 box.addView(t);
             }

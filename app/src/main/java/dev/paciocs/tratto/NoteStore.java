@@ -25,10 +25,15 @@ public class NoteStore {
     private static final int MAGIC = 0x54524154; // "TRAT"
     private static final int VERSION = 2;
 
+    /** Cartella (si chiamava "materia"): può stare dentro un'altra cartella. */
     public static class Subject {
         public String id, name;
         public int color;
-        /** Divisore (gruppo) a cui appartiene, "" se nessuno. */
+        /** Cartella che la contiene, "" se è al primo livello. */
+        public String parent = "";
+        /** Sottocartelle nascoste nella barra laterale. */
+        public boolean collapsed;
+        /** Divisore delle versioni precedenti (solo per la migrazione). */
         public String group = "";
         /** Ordine manuale nella barra laterale. */
         public int order = 0;
@@ -67,12 +72,38 @@ public class NoteStore {
                 s.name = o.getString("name");
                 s.color = o.optInt("color", 0xFF3A6EA5);
                 s.group = o.optString("group", "");
+                s.parent = o.optString("parent", "");
+                s.collapsed = o.optBoolean("collapsed", false);
                 s.order = o.optInt("order", i);
                 list.add(s);
             }
         } catch (Exception e) { e.printStackTrace(); }
         Collections.sort(list, (a, b) -> Integer.compare(a.order, b.order));
-        return list;
+        return migrateGroups(list);
+    }
+
+    /** I divisori delle versioni precedenti diventano cartelle, con dentro le loro materie. */
+    private ArrayList<Subject> migrateGroups(ArrayList<Subject> list) {
+        if (!groupsFile.exists()) return list;
+        ArrayList<Group> gs = loadGroups();
+        ArrayList<Subject> out = new ArrayList<>();
+        java.util.HashSet<String> ids = new java.util.HashSet<>();
+        for (Group g : gs) ids.add(g.id);
+        for (Subject s : list) if (s.group == null || !ids.contains(s.group)) out.add(s);
+        for (Group g : gs) {
+            Subject f = new Subject();
+            f.id = g.id;
+            f.name = g.name;
+            f.color = 0xFF8A8A92;
+            f.collapsed = g.collapsed;
+            out.add(f);
+            for (Subject s : list) if (g.id.equals(s.group)) { s.parent = g.id; out.add(s); }
+        }
+        for (Subject s : out) s.group = "";
+        saveSubjects(out);
+        //noinspection ResultOfMethodCallIgnored
+        groupsFile.renameTo(new File(groupsFile.getParentFile(), "groups.migrated.json"));
+        return out;
     }
 
     public ArrayList<Group> loadGroups() {
@@ -113,7 +144,8 @@ public class NoteStore {
             for (Subject s : list) {
                 JSONObject o = new JSONObject();
                 o.put("id", s.id); o.put("name", s.name); o.put("color", s.color);
-                o.put("group", s.group == null ? "" : s.group); o.put("order", list.indexOf(s));
+                o.put("parent", s.parent == null ? "" : s.parent); o.put("collapsed", s.collapsed);
+                o.put("order", list.indexOf(s));
                 a.put(o);
             }
             writeTextAtomic(subjectsFile, a.toString());

@@ -23,7 +23,7 @@ import java.util.List;
  * Backup automatico delle note nella cartella "Tratto" di Google Drive.
  * In «Tratto/Backup» c'è il file "&lt;titolo&gt;.tratto" di ogni nota (zip nel formato del backup, ripristinabile, con
  * l'id della nota nelle appProperties), in «Tratto/PDF» il PDF leggibile; dentro entrambe le note sono divise in
- * cartelle per divisore e materia, come nella barra laterale. Si caricano solo le note cambiate.
+ * cartelle come nella barra laterale dell'app. Si caricano solo le note cambiate.
  * Le note eliminate dal tablet restano su Drive (è un backup, non una sincronizzazione).
  */
 public final class DriveBackup {
@@ -155,7 +155,7 @@ public final class DriveBackup {
         return id;
     }
 
-    // Cartelle dentro «Tratto»: «Backup/…» e «PDF/…», poi divisore e materia come nella barra laterale.
+    // Cartelle dentro «Tratto»: «Backup/…» e «PDF/…», poi le cartelle come nella barra laterale.
     // Gli id restano in memoria (preferenze "drive_folders", chiave = percorso) per non cercarli ogni volta.
     private static final String BACKUP = "Backup", PDF = "PDF";
 
@@ -163,14 +163,15 @@ public final class DriveBackup {
         return c.getApplicationContext().getSharedPreferences("drive_folders", Context.MODE_PRIVATE);
     }
 
-    /** Percorso della nota dentro «Backup» o «PDF»: ["Divisore", "Materia"], vuoto se non ha materia. */
-    private static List<String> subPath(Note n, java.util.Map<String, NoteStore.Subject> subjects, java.util.Map<String, String> groups) {
+    /** Percorso della nota dentro «Backup» o «PDF»: le cartelle dell'app, dalla più esterna; vuoto se non è in una cartella. */
+    private static List<String> subPath(Note n, java.util.Map<String, NoteStore.Subject> folders) {
         ArrayList<String> out = new ArrayList<>();
-        NoteStore.Subject s = n.subject == null ? null : subjects.get(n.subject);
-        if (s == null) return out;
-        String g = s.group == null ? null : groups.get(s.group);
-        if (g != null && !g.trim().isEmpty()) out.add(safe(g));
-        out.add(safe(s.name));
+        NoteStore.Subject s = n.subject == null ? null : folders.get(n.subject);
+        HashSet<String> seen = new HashSet<>();
+        while (s != null && seen.add(s.id)) {
+            out.add(0, safe(s.name));
+            s = s.parent == null || s.parent.isEmpty() ? null : folders.get(s.parent);
+        }
         return out;
     }
 
@@ -262,8 +263,6 @@ public final class DriveBackup {
 
         java.util.HashMap<String, NoteStore.Subject> subjects = new java.util.HashMap<>();
         for (NoteStore.Subject s : store.loadSubjects()) subjects.put(s.id, s);
-        java.util.HashMap<String, String> groups = new java.util.HashMap<>();
-        for (NoteStore.Group g : store.loadGroups()) groups.put(g.id, g.name);
 
         HashSet<String> used = new HashSet<>();
         if (progress != null) progress.on("Preparo le cartelle su Drive…");
@@ -279,7 +278,7 @@ public final class DriveBackup {
             long upMod = s.length > 1 && !s[1].isEmpty() ? Long.parseLong(s[1]) : -1;
             String pdfId = s.length > 2 && !s[2].isEmpty() ? s[2] : null;
             String bPar = s.length > 3 ? s[3] : "", pPar = s.length > 4 ? s[4] : "";
-            List<String> sub = subPath(n, subjects, groups);
+            List<String> sub = subPath(n, subjects);
             String bWant = ensureFolder(c, token, root, BACKUP, sub, used);
             String pWant = ensureFolder(c, token, root, PDF, sub, used);
             if (fileId != null && !bWant.equals(bPar)) { bPar = relocate(token, fileId, bPar, bWant); if (bPar == null) fileId = null; }

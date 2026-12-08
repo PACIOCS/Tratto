@@ -448,7 +448,7 @@ public class MainActivity extends Activity {
             if (selecting) toggleSelected(shown.get(pos));
             else openNote(shown.get(pos).id);
         });
-        // pressione lunga: trascina la nota su una materia della barra laterale (il menu è sul pulsante «altro»);
+        // pressione lunga: trascina la nota su una cartella della barra laterale (il menu è sul pulsante «altro»);
         // su schermi stretti, senza barra laterale, apre il menu
         grid.setOnItemLongClickListener((p, v, pos, id) -> {
             if (pos < 0 || pos >= shown.size()) return true;
@@ -547,25 +547,15 @@ public class MainActivity extends Activity {
     }
 
     private void showCreateMenu(View anchor) {
-        PopupMenu pm = new PopupMenu(this, anchor);
-        Menu m = pm.getMenu();
-        m.add(0, 1, 1, "Nuova nota");
-        m.add(0, 2, 2, "Nuova lavagna infinita");
-        m.add(0, 3, 3, "Importa PDF");
         boolean scan = false;
         try { scan = Ink.available(this); } catch (Throwable e) { e.printStackTrace(); }
-        if (scan) m.add(0, 4, 4, "Scansiona documento");
-        pm.setOnMenuItemClickListener(it -> {
-            switch (it.getItemId()) {
-                case 1: showNewNoteDialog(); break;
-                case 2: showNewWhiteboardDialog(); break;
-                case 3: pickPdf(); break;
-                case 4: startScan(); break;
-                default: break;
-            }
-            return true;
-        });
-        pm.show();
+        Sheet sh = new Sheet(this).width(280)
+                .item("pen", "Nuova nota", this::showNewNoteDialog)
+                .item("board", "Nuova lavagna infinita", this::showNewWhiteboardDialog)
+                .divider()
+                .item("pdf", "Importa PDF", this::pickPdf);
+        if (scan) sh.item("scan", "Scansiona documento", this::startScan);
+        sh.show(anchor);
     }
 
     private void hideKeyboard(View v) {
@@ -617,6 +607,44 @@ public class MainActivity extends Activity {
         return null;
     }
 
+    /** La cartella id è folder o sta dentro folder (a qualsiasi profondità). */
+    private boolean within(String id, String folder) {
+        HashSet<String> seen = new HashSet<>();
+        while (id != null && !id.isEmpty() && seen.add(id)) {
+            if (id.equals(folder)) return true;
+            NoteStore.Subject s = subject(id);
+            id = s == null ? null : s.parent;
+        }
+        return false;
+    }
+
+    private ArrayList<NoteStore.Subject> children(String parent) {
+        ArrayList<NoteStore.Subject> out = new ArrayList<>();
+        for (NoteStore.Subject s : subjects) if (parentOf(s).equals(parent)) out.add(s);
+        return out;
+    }
+
+    /** Cartella madre esistente ("" se al primo livello o se la madre non c'è più). */
+    private String parentOf(NoteStore.Subject s) {
+        return s.parent != null && !s.parent.isEmpty() && subject(s.parent) != null && !s.parent.equals(s.id) ? s.parent : "";
+    }
+
+    /** Cartelle in ordine di albero, con la profondità (per gli elenchi a scelta). */
+    private void tree(String parent, int depth, ArrayList<NoteStore.Subject> out, ArrayList<Integer> depths, String skip) {
+        for (NoteStore.Subject s : children(parent)) {
+            if (s.id.equals(skip)) continue;
+            out.add(s);
+            depths.add(depth);
+            tree(s.id, depth + 1, out, depths, skip);
+        }
+    }
+
+    private static String indent(int depth) {
+        StringBuilder b = new StringBuilder();
+        for (int i = 0; i < depth; i++) b.append("      ");
+        return b.toString();
+    }
+
     private static String subjectIdOf(String sec) {
         return sec.startsWith(SUBJ_PREFIX) ? sec.substring(SUBJ_PREFIX.length()) : "";
     }
@@ -631,7 +659,7 @@ public class MainActivity extends Activity {
             case SEC_AUDIO: return !n.recordings.isEmpty();
             case SEC_PDF: return n.hasPdf;
             default:
-                return sec.startsWith(SUBJ_PREFIX) && subjectIdOf(sec).equals(n.subject);
+                return sec.startsWith(SUBJ_PREFIX) && within(n.subject, subjectIdOf(sec));
         }
     }
 
@@ -831,17 +859,12 @@ public class MainActivity extends Activity {
         addNav(SEC_AUDIO, "mic", 0);
         addNav(SEC_PDF, "pdf", 0);
 
-        sidebarList.addView(heading("Materie"));
-        for (NoteStore.Subject s : subjects) if (groupKey(s).isEmpty()) addSubjectRow(s);
-        for (NoteStore.Group g : groups) {
-            addGroupRow(g);
-            if (!g.collapsed) for (NoteStore.Subject s : subjects) if (g.id.equals(groupKey(s))) addSubjectRow(s);
-        }
+        sidebarList.addView(heading("Cartelle"));
+        for (NoteStore.Subject s : children("")) addFolderRow(s, 0);
 
         View sp = new View(this);
         sidebarList.addView(sp, new LinearLayout.LayoutParams(1, dp(8)));
-        addAction("plus", "Nuova materia", v -> newSubject());
-        addAction("folder", "Nuovo divisore", v -> newGroup());
+        addAction("plus", "Nuova cartella", v -> newSubject(""));
     }
 
     private TextView heading(String s) {
@@ -938,40 +961,57 @@ public class MainActivity extends Activity {
         return row;
     }
 
-    private void addSubjectRow(final NoteStore.Subject s) {
-        View row = addNav(SUBJ_PREFIX + s.id, null, s.color);
-        row.setOnLongClickListener(v -> { showSubjectMenu(v, s); return true; });
-    }
-
-    private void addGroupRow(final NoteStore.Group g) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setPadding(dp(12), 0, dp(12), 0);
-        row.setBackground(ripple(Ui.round(TRANSPARENT, dp(12)), dp(12)));
-        row.setClickable(true);
-        row.setFocusable(true);
-        TextView t = Ui.text(this, g.name, 13, Ui.MUTED);
-        t.setTypeface(Ui.MEDIUM);
+    /** Riga di una cartella: freccia (se ha sottocartelle), icona colorata, nome e conteggio; poi le sottocartelle. */
+    private void addFolderRow(final NoteStore.Subject s, int depth) {
+        final String sec = SUBJ_PREFIX + s.id;
+        boolean sel = sec.equals(section);
+        LinearLayout row = navRowBase(sel);
+        row.setPadding(dp(4) + dp(14) * Math.min(depth, 6), 0, dp(12), 0);
+        boolean kids = !children(s.id).isEmpty();
+        FrameLayout chevBox = new FrameLayout(this);
+        if (kids) {
+            View chev = new View(this);
+            chev.setBackground(new IconDrawable(s.collapsed ? "chevron_right" : "chevron_down", Ui.MUTED, dp(16)));
+            chevBox.addView(chev, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+            chevBox.setContentDescription(s.collapsed ? "Apri «" + s.name + "»" : "Chiudi «" + s.name + "»");
+            chevBox.setOnClickListener(v -> {
+                s.collapsed = !s.collapsed;
+                store.saveSubjects(subjects);
+                refreshSidebar();
+            });
+        }
+        row.addView(chevBox, new LinearLayout.LayoutParams(dp(28), dp(40)));
+        View ic = new View(this);
+        ic.setBackground(new IconDrawable("folder", s.color, dp(18)));
+        row.addView(ic, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        TextView t = Ui.text(this, s.name, 15, sel ? Ui.ACCENT : Ui.INK);
+        if (sel) t.setTypeface(Ui.MEDIUM);
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
-        row.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        View chev = new View(this);
-        chev.setBackground(new IconDrawable(g.collapsed ? "chevron_right" : "chevron_down", Ui.MUTED, dp(16)));
-        row.addView(chev, new LinearLayout.LayoutParams(dp(16), dp(16)));
-        row.setContentDescription(g.name + (g.collapsed ? ", chiuso" : ", aperto"));
-        row.setOnClickListener(v -> {
-            g.collapsed = !g.collapsed;
-            store.saveGroups(groups);
-            refreshSidebar();
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        lp.leftMargin = dp(10);
+        row.addView(t, lp);
+        int c = countIn(sec);
+        if (c > 0) {
+            TextView n = Ui.text(this, String.valueOf(c), 12, sel ? Ui.ACCENT : Ui.MUTED);
+            n.setTypeface(Typeface.MONOSPACE);
+            LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            nl.leftMargin = dp(8);
+            row.addView(n, nl);
+        }
+        row.setOnClickListener(v -> selectSection(sec));
+        row.setContentDescription(s.name + ", cartella. Tieni premuto per spostarla o per il menu");
+        // tieni premuto: si trascina (dentro un'altra cartella, prima o dopo); senza spostarla si apre il menu
+        row.setOnLongClickListener(v -> {
+            FolderDrag d = new FolderDrag(s, v);
+            ClipData data = ClipData.newPlainText("Tratto", s.name);
+            v.startDragAndDrop(data, new View.DragShadowBuilder(v), d, 0);
+            return true;
         });
-        row.setOnLongClickListener(v -> { showGroupMenu(v, g); return true; });
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(32));
-        lp.leftMargin = dp(12);
-        lp.rightMargin = dp(12);
-        lp.topMargin = dp(12);
-        lp.bottomMargin = dp(2);
-        sidebarList.addView(row, lp);
+        row.setTag(s);
+        makeDropTarget(row, s.id, sel);
+        sidebarList.addView(row, navParams());
+        if (!s.collapsed) for (NoteStore.Subject k : children(s.id)) addFolderRow(k, depth + 1);
     }
 
     // ---------------- trascinamento delle note sulle materie ----------------
@@ -982,30 +1022,129 @@ public class MainActivity extends Activity {
         NoteDrag(ArrayList<Note> notes) { this.notes = notes; }
     }
 
+    /** Stato locale del trascinamento di una cartella. */
+    private static final class FolderDrag {
+        final NoteStore.Subject folder;
+        final View source;
+        boolean moved, ended;
+        FolderDrag(NoteStore.Subject f, View source) { this.folder = f; this.source = source; }
+    }
+
+    private static final int DROP_BEFORE = 0, DROP_INSIDE = 1, DROP_AFTER = 2, DROP_ROOT = 3;
+
+    /** Linea di inserimento (sopra o sotto la riga) mentre si trascina una cartella. */
+    private Drawable dropLine(boolean top) {
+        return new Drawable() {
+            final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override public void draw(Canvas c) {
+                p.setColor(Ui.ACCENT);
+                android.graphics.Rect b = getBounds();
+                float h = dp(3), y = top ? b.top : b.bottom - h;
+                c.drawRoundRect(b.left + dp(8), y, b.right - dp(8), y + h, h, h, p);
+                c.drawCircle(b.left + dp(8), y + h / 2f, dp(4), p);
+            }
+            @Override public void setAlpha(int a) { }
+            @Override public void setColorFilter(android.graphics.ColorFilter f) { }
+            @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+        };
+    }
+
+    private int dropZone(View row, String targetId, float y) {
+        if (targetId.isEmpty()) return DROP_ROOT;
+        float h = row.getHeight();
+        if (y < h * 0.28f) return DROP_BEFORE;
+        if (y > h * 0.72f) return DROP_AFTER;
+        return DROP_INSIDE;
+    }
+
+    /** La cartella può andare lì? Non dentro sé stessa né dentro una sua sottocartella. */
+    private boolean canDrop(NoteStore.Subject f, String targetId, int zone) {
+        if (zone == DROP_ROOT) return true;
+        return !within(targetId, f.id);
+    }
+
+    private void showDropFeedback(View v, boolean selected, int zone, boolean ok) {
+        v.setForeground(null);
+        if (!ok) { setNavBg(v, selected, false); return; }
+        if (zone == DROP_INSIDE || zone == DROP_ROOT) setNavBg(v, selected, true);
+        else { setNavBg(v, selected, false); v.setForeground(dropLine(zone == DROP_BEFORE)); }
+    }
+
     private void makeDropTarget(final View row, final String subjectId, final boolean selected) {
         row.setOnDragListener((v, ev) -> {
+            Object st = ev.getLocalState();
+            FolderDrag fd = st instanceof FolderDrag ? (FolderDrag) st : null;
             switch (ev.getAction()) {
                 case DragEvent.ACTION_DRAG_STARTED:
-                    return ev.getLocalState() instanceof NoteDrag;
+                    return st instanceof NoteDrag || fd != null;
                 case DragEvent.ACTION_DRAG_ENTERED:
-                    setNavBg(v, selected, true);
+                    if (fd == null) setNavBg(v, selected, true);
+                    else if (v != fd.source) fd.moved = true;
                     return true;
-                case DragEvent.ACTION_DRAG_EXITED:
-                case DragEvent.ACTION_DRAG_ENDED:
-                    setNavBg(v, selected, false);
-                    return true;
-                case DragEvent.ACTION_DROP:
-                    setNavBg(v, selected, false);
-                    if (ev.getLocalState() instanceof NoteDrag) {
-                        final ArrayList<Note> notes = ((NoteDrag) ev.getLocalState()).notes;
-                        // la barra laterale viene ricostruita: meglio farlo dopo la fine del trascinamento
-                        main.post(() -> { if (!isDestroyed()) moveNotes(notes, subjectId); });
+                case DragEvent.ACTION_DRAG_LOCATION:
+                    if (fd != null) {
+                        int z = dropZone(v, subjectId, ev.getY());
+                        showDropFeedback(v, selected, z, v != fd.source && canDrop(fd.folder, subjectId, z));
                     }
                     return true;
+                case DragEvent.ACTION_DRAG_EXITED:
+                    if (fd != null && v == fd.source) fd.moved = true;
+                    v.setForeground(null);
+                    setNavBg(v, selected, false);
+                    return true;
+                case DragEvent.ACTION_DRAG_ENDED:
+                    v.setForeground(null);
+                    setNavBg(v, selected, false);
+                    if (fd != null && !fd.ended) {
+                        fd.ended = true;
+                        // tenuta premuta senza spostarla: il menu della cartella
+                        if (!fd.moved && !ev.getResult()) main.post(() -> { if (!isDestroyed()) showSubjectMenu(fd.source, fd.folder); });
+                    }
+                    return true;
+                case DragEvent.ACTION_DROP:
+                    v.setForeground(null);
+                    setNavBg(v, selected, false);
+                    if (st instanceof NoteDrag) {
+                        final ArrayList<Note> notes = ((NoteDrag) st).notes;
+                        // la barra laterale viene ricostruita: meglio farlo dopo la fine del trascinamento
+                        main.post(() -> { if (!isDestroyed()) moveNotes(notes, subjectId); });
+                        return true;
+                    }
+                    if (fd != null) {
+                        if (v == fd.source) return false;
+                        int z = dropZone(v, subjectId, ev.getY());
+                        if (!canDrop(fd.folder, subjectId, z)) return false;
+                        fd.moved = true;
+                        main.post(() -> { if (!isDestroyed()) moveFolder(fd.folder, subjectId, z); });
+                        return true;
+                    }
+                    return false;
                 default:
                     return true;
             }
         });
+    }
+
+    /** Sposta la cartella: dentro un'altra, prima o dopo un'altra (stessa madre), o al primo livello. */
+    private void moveFolder(NoteStore.Subject f, String targetId, int zone) {
+        NoteStore.Subject target = subject(targetId);
+        subjects.remove(f);
+        if (zone == DROP_ROOT || target == null) {
+            f.parent = "";
+            subjects.add(f);
+        } else if (zone == DROP_INSIDE) {
+            f.parent = target.id;
+            target.collapsed = false;
+            subjects.add(f);
+            Ui.toast(this, "«" + f.name + "» spostata in «" + target.name + "»");
+        } else {
+            f.parent = parentOf(target);
+            int i = subjects.indexOf(target);
+            subjects.add(zone == DROP_BEFORE ? i : i + 1, f);
+        }
+        store.saveSubjects(subjects);
+        refreshSidebar();
+        applyFilter();
     }
 
     private void startNoteDrag(View card, Note n) {
@@ -1029,7 +1168,7 @@ public class MainActivity extends Activity {
         applyFilter();
         if (moved == 0) return;
         NoteStore.Subject s = subject(subjectId);
-        if (s == null) Ui.toast(this, moved == 1 ? "Nota tolta dalla materia" : moved + " note tolte dalla materia");
+        if (s == null) Ui.toast(this, moved == 1 ? "Nota tolta dalla cartella" : moved + " note tolte dalla cartella");
         else Ui.toast(this, moved == 1 ? "Nota spostata in «" + s.name + "»" : moved + " note spostate in «" + s.name + "»");
     }
 
@@ -1037,65 +1176,38 @@ public class MainActivity extends Activity {
 
     /** Menu a tendina delle sezioni, usato al posto della barra laterale su schermi stretti. */
     private void showSectionDropdown(View anchor) {
-        PopupMenu pm = new PopupMenu(this, anchor);
-        Menu m = pm.getMenu();
-        final ArrayList<String> secs = new ArrayList<>();
-        int order = 0;
+        Sheet sh = new Sheet(this).width(300);
         String[] fixed = {SEC_ALL, SEC_RECENT, SEC_AUDIO, SEC_PDF};
-        for (String s : fixed) {
-            m.add(1, secs.size(), order++, sectionName(s));
-            secs.add(s);
+        String[] icons = {"pages", "list", "mic", "pdf"};
+        for (int i = 0; i < fixed.length; i++) {
+            final String sec = fixed[i];
+            sh.item(icons[i], sectionName(sec), null, sec.equals(section), false, () -> selectSection(sec));
         }
         ArrayList<NoteStore.Subject> ordered = new ArrayList<>();
-        for (NoteStore.Subject s : subjects) if (groupKey(s).isEmpty()) ordered.add(s);
-        for (NoteStore.Subject s : ordered) {
-            m.add(1, secs.size(), order++, subjectLabel(s));
-            secs.add(SUBJ_PREFIX + s.id);
+        ArrayList<Integer> depths = new ArrayList<>();
+        tree("", 0, ordered, depths, null);
+        if (!ordered.isEmpty()) sh.heading("Cartelle");
+        for (int i = 0; i < ordered.size(); i++) {
+            final NoteStore.Subject s = ordered.get(i);
+            final String sec = SUBJ_PREFIX + s.id;
+            sh.item("folder", indent(depths.get(i)) + s.name, null, sec.equals(section), false, () -> selectSection(sec));
         }
-        int hid = 2000;
-        for (NoteStore.Group g : groups) {
-            m.add(4, hid++, order++, g.name).setEnabled(false);
-            for (NoteStore.Subject s : subjects) {
-                if (!g.id.equals(groupKey(s))) continue;
-                m.add(1, secs.size(), order++, subjectLabel(s));
-                secs.add(SUBJ_PREFIX + s.id);
-            }
+        sh.divider();
+        sh.item("plus", "Nuova cartella", () -> newSubject(""));
+        final NoteStore.Subject cur = subject(currentSubjectId());
+        if (cur != null) {
+            sh.heading("«" + cur.name + "»");
+            sh.item("plus", "Nuova sottocartella", () -> newSubject(cur.id));
+            sh.item("text", "Rinomina", () -> renameSubject(cur));
+            sh.item("palette", "Cambia colore", () -> pickSubjectColor(cur));
+            sh.item("folder", "Sposta in…", () -> pickFolderParent(cur));
+            sh.danger("trash", "Elimina cartella", () -> deleteSubject(cur));
         }
-        m.setGroupCheckable(1, true, true);
-        int cur = secs.indexOf(section);
-        if (cur >= 0) {
-            MenuItem ci = m.findItem(cur);
-            if (ci != null) ci.setChecked(true);
-        }
-        final int ADD = 1000, REN = 1001, COL = 1002, DEL = 1003, BAK = 1004, GRP = 1005, MVG = 1006, THM = 1007;
-        m.add(2, ADD, 1000, "+ Nuova materia");
-        m.add(2, GRP, 1001, "+ Nuovo divisore");
-        final NoteStore.Subject curSubj = subject(currentSubjectId());
-        if (curSubj != null) {
-            m.add(2, REN, 1002, "Rinomina materia");
-            m.add(2, COL, 1003, "Cambia colore");
-            m.add(2, MVG, 1004, "Sposta nel divisore…");
-            m.add(2, DEL, 1005, danger("Elimina materia"));
-        }
-        final int AI = 1008;
-        m.add(3, AI, 1099, "Assistente di studio");
-        m.add(3, BAK, 1100, "Backup e ripristino");
-        m.add(3, THM, 1101, "Impostazioni");
-        pm.setOnMenuItemClickListener(it -> {
-            int id = it.getItemId();
-            if (id == AI) startActivity(new Intent(this, StudyActivity.class));
-            else if (id == BAK) showBackupDialog();
-            else if (id == THM) startActivity(new Intent(this, SettingsActivity.class));
-            else if (id == ADD) newSubject();
-            else if (id == GRP) newGroup();
-            else if (id == REN && curSubj != null) renameSubject(curSubj);
-            else if (id == COL && curSubj != null) pickSubjectColor(curSubj);
-            else if (id == MVG && curSubj != null) pickSubjectGroup(curSubj);
-            else if (id == DEL && curSubj != null) deleteSubject(curSubj);
-            else if (id >= 0 && id < secs.size()) selectSection(secs.get(id));
-            return true;
-        });
-        pm.show();
+        sh.divider();
+        sh.item("sparkle", "Assistente di studio", () -> startActivity(new Intent(this, StudyActivity.class)));
+        sh.item("import", "Backup e ripristino", this::showBackupDialog);
+        sh.item("settings", "Impostazioni", () -> startActivity(new Intent(this, SettingsActivity.class)));
+        sh.show(anchor);
     }
 
     private static CharSequence subjectLabel(NoteStore.Subject s) {
@@ -1114,17 +1226,6 @@ public class MainActivity extends Activity {
     // materie e divisori
     // =====================================================================
 
-    private NoteStore.Group group(String id) {
-        if (id == null || id.isEmpty()) return null;
-        for (NoteStore.Group g : groups) if (g.id.equals(id)) return g;
-        return null;
-    }
-
-    /** Id del divisore della materia, "" se nessuno o se il divisore non esiste più. */
-    private String groupKey(NoteStore.Subject s) {
-        return group(s.group) != null ? s.group : "";
-    }
-
     private TextView label(String s) {
         TextView t = Ui.text(this, s, 13, Ui.MUTED);
         t.setTypeface(Ui.MEDIUM);
@@ -1132,7 +1233,7 @@ public class MainActivity extends Activity {
         return t;
     }
 
-    private void newSubject() {
+    private void newSubject(final String parentId) {
         // colore proposto: il primo non ancora usato
         int color0 = SUBJECT_COLORS[subjects.size() % SUBJECT_COLORS.length];
         for (int c : SUBJECT_COLORS) {
@@ -1140,9 +1241,7 @@ public class MainActivity extends Activity {
             for (NoteStore.Subject s : subjects) if (s.color == c) { used = true; break; }
             if (!used) { color0 = c; break; }
         }
-        NoteStore.Subject cur = subject(currentSubjectId());
         final int[] color = {color0};
-        final String[] grp = {cur != null ? groupKey(cur) : ""};
 
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -1150,7 +1249,7 @@ public class MainActivity extends Activity {
         final EditText name = new EditText(this);
         name.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         name.setSingleLine(true);
-        name.setHint("Nome della materia");
+        name.setHint("Nome della cartella");
         box.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         box.addView(label("Colore"));
@@ -1174,32 +1273,6 @@ public class MainActivity extends Activity {
         hs.addView(swRow);
         box.addView(hs);
 
-        final ArrayList<TextView> chips = new ArrayList<>();
-        final ArrayList<String> chipIds = new ArrayList<>();
-        if (!groups.isEmpty()) {
-            box.addView(label("Divisore"));
-            HorizontalScrollView hs2 = new HorizontalScrollView(this);
-            hs2.setHorizontalScrollBarEnabled(false);
-            LinearLayout cRow = new LinearLayout(this);
-            cRow.setOrientation(LinearLayout.HORIZONTAL);
-            chipIds.add("");
-            for (NoteStore.Group g : groups) chipIds.add(g.id);
-            for (int i = 0; i < chipIds.size(); i++) {
-                final String gid = chipIds.get(i);
-                TextView chip = Ui.text(this, gid.isEmpty() ? "Nessuno" : group(gid).name, 14, Ui.INK);
-                chip.setGravity(Gravity.CENTER);
-                chip.setSingleLine(true);
-                chip.setPadding(dp(12), 0, dp(12), 0);
-                chip.setOnClickListener(v -> { grp[0] = gid; refresh[0].run(); });
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
-                lp.rightMargin = dp(8);
-                cRow.addView(chip, lp);
-                chips.add(chip);
-            }
-            hs2.addView(cRow);
-            box.addView(hs2);
-        }
-
         refresh[0] = () -> {
             for (int i = 0; i < swatches.size(); i++) {
                 boolean on = SUBJECT_COLORS[i] == color[0];
@@ -1208,33 +1281,26 @@ public class MainActivity extends Activity {
                 swatches.get(i).setBackground(g);
                 swatches.get(i).setSelected(on);
             }
-            for (int i = 0; i < chips.size(); i++) {
-                boolean on = chipIds.get(i).equals(grp[0]);
-                TextView c = chips.get(i);
-                c.setBackground(on ? Ui.round(Ui.ACCENT_SOFT, dp(12)) : Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(12)));
-                c.setTextColor(on ? Ui.ACCENT : Ui.INK);
-                c.setTypeface(on ? Ui.MEDIUM : Typeface.DEFAULT);
-            }
         };
         refresh[0].run();
 
         ScrollView sv = new ScrollView(this);
         sv.addView(box);
         AlertDialog d = new AlertDialog.Builder(this)
-                .setTitle("Nuova materia")
+                .setTitle(subject(parentId) != null ? "Nuova cartella in «" + subject(parentId).name + "»" : "Nuova cartella")
                 .setView(sv)
                 .setPositiveButton("Crea", (di, w) -> {
                     String n = name.getText().toString().trim();
-                    if (n.isEmpty()) { Ui.toast(this, "Scrivi un nome per la materia"); return; }
+                    if (n.isEmpty()) { Ui.toast(this, "Scrivi un nome per la cartella"); return; }
                     NoteStore.Subject s = new NoteStore.Subject();
                     s.id = UUID.randomUUID().toString();
                     s.name = n;
                     s.color = color[0];
-                    s.group = grp[0];
+                    s.parent = parentId == null ? "" : parentId;
+                    NoteStore.Subject par = subject(s.parent);
+                    if (par != null) par.collapsed = false;
                     subjects.add(s);
                     store.saveSubjects(subjects);
-                    NoteStore.Group g = group(s.group);
-                    if (g != null && g.collapsed) { g.collapsed = false; store.saveGroups(groups); }
                     selectSection(SUBJ_PREFIX + s.id);
                 })
                 .setNegativeButton("Annulla", null)
@@ -1245,84 +1311,45 @@ public class MainActivity extends Activity {
     }
 
     private void showSubjectMenu(View anchor, final NoteStore.Subject s) {
-        PopupMenu pm = new PopupMenu(this, anchor);
-        Menu m = pm.getMenu();
-        m.add(0, 1, 1, "Rinomina");
-        m.add(0, 2, 2, "Cambia colore");
-        m.add(0, 4, 3, "Sposta nel divisore…");
-        m.add(0, 5, 4, "Sposta su").setEnabled(neighbourSubject(s, -1) >= 0);
-        m.add(0, 6, 5, "Sposta giù").setEnabled(neighbourSubject(s, 1) >= 0);
-        m.add(0, 3, 6, danger("Elimina"));
-        pm.setOnMenuItemClickListener(it -> {
-            switch (it.getItemId()) {
-                case 1: renameSubject(s); break;
-                case 2: pickSubjectColor(s); break;
-                case 3: deleteSubject(s); break;
-                case 4: pickSubjectGroup(s); break;
-                case 5: moveSubject(s, -1); break;
-                case 6: moveSubject(s, 1); break;
-                default: break;
-            }
-            return true;
-        });
-        pm.show();
+        new Sheet(this).width(260)
+                .heading(s.name)
+                .item("plus", "Nuova sottocartella", () -> newSubject(s.id))
+                .item("text", "Rinomina", () -> renameSubject(s))
+                .item("palette", "Cambia colore", () -> pickSubjectColor(s))
+                .item("folder", "Sposta in…", () -> pickFolderParent(s))
+                .divider()
+                .danger("trash", "Elimina", () -> deleteSubject(s))
+                .show(anchor);
     }
 
-    /** Indice della materia precedente (dir -1) o successiva (dir 1) nello stesso elenco, -1 se non c'è. */
-    private int neighbourSubject(NoteStore.Subject s, int dir) {
-        int i = subjects.indexOf(s);
-        if (i < 0) return -1;
-        String g = groupKey(s);
-        for (int j = i + dir; j >= 0 && j < subjects.size(); j += dir) {
-            if (groupKey(subjects.get(j)).equals(g)) return j;
-        }
-        return -1;
-    }
-
-    private void moveSubject(NoteStore.Subject s, int dir) {
-        int i = subjects.indexOf(s), j = neighbourSubject(s, dir);
-        if (i < 0 || j < 0) return;
-        Collections.swap(subjects, i, j);
-        store.saveSubjects(subjects);
-        refreshSidebar();
-    }
-
-    private void pickSubjectGroup(final NoteStore.Subject s) {
-        final String[] names = new String[groups.size() + 1];
-        final String[] ids = new String[groups.size() + 1];
-        names[0] = "Nessun divisore";
+    /** Sposta la cartella dentro un'altra (o al primo livello), scegliendo da un elenco. */
+    private void pickFolderParent(final NoteStore.Subject s) {
+        ArrayList<NoteStore.Subject> opts = new ArrayList<>();
+        ArrayList<Integer> depths = new ArrayList<>();
+        tree("", 0, opts, depths, s.id);
+        final String[] names = new String[opts.size() + 1];
+        final String[] ids = new String[opts.size() + 1];
+        names[0] = "Primo livello (nessuna cartella)";
         ids[0] = "";
         int checked = 0;
-        String cur = groupKey(s);
-        for (int i = 0; i < groups.size(); i++) {
-            names[i + 1] = groups.get(i).name;
-            ids[i + 1] = groups.get(i).id;
-            if (groups.get(i).id.equals(cur)) checked = i + 1;
+        String cur = parentOf(s);
+        for (int i = 0; i < opts.size(); i++) {
+            names[i + 1] = indent(depths.get(i)) + opts.get(i).name;
+            ids[i + 1] = opts.get(i).id;
+            if (opts.get(i).id.equals(cur)) checked = i + 1;
         }
         new AlertDialog.Builder(this)
-                .setTitle("Sposta «" + s.name + "» nel divisore")
+                .setTitle("Sposta «" + s.name + "» in")
                 .setSingleChoiceItems(names, checked, (d, which) -> {
                     d.dismiss();
-                    setSubjectGroup(s, ids[which]);
+                    moveFolder(s, ids[which], ids[which].isEmpty() ? DROP_ROOT : DROP_INSIDE);
                 })
-                .setNeutralButton("Nuovo divisore", (d, w) -> newGroup(s))
                 .setNegativeButton("Annulla", null)
                 .show();
     }
 
-    private void setSubjectGroup(NoteStore.Subject s, String gid) {
-        s.group = gid;
-        // in fondo all'elenco di destinazione
-        subjects.remove(s);
-        subjects.add(s);
-        store.saveSubjects(subjects);
-        NoteStore.Group g = group(gid);
-        if (g != null && g.collapsed) { g.collapsed = false; store.saveGroups(groups); }
-        refreshSidebar();
-    }
-
     private void renameSubject(final NoteStore.Subject s) {
-        Ui.prompt(this, "Rinomina materia", s.name, "Rinomina", name -> {
+        Ui.prompt(this, "Rinomina cartella", s.name, "Rinomina", name -> {
             if (name.isEmpty()) return;
             s.name = name;
             store.saveSubjects(subjects);
@@ -1373,13 +1400,17 @@ public class MainActivity extends Activity {
     }
 
     private void deleteSubject(final NoteStore.Subject s) {
-        Ui.confirm(this, "Eliminare la materia?",
-                "Le note di «" + s.name + "» non verranno eliminate: resteranno senza materia.", "Elimina", () -> {
+        final String up = parentOf(s);
+        NoteStore.Subject upS = subject(up);
+        String where = upS != null ? "nella cartella «" + upS.name + "»" : "fuori dalle cartelle";
+        Ui.confirm(this, "Eliminare la cartella?",
+                "Le note e le sottocartelle di «" + s.name + "» non verranno eliminate: passeranno " + where + ".", "Elimina", () -> {
+                    for (NoteStore.Subject k : subjects) if (s.id.equals(k.parent)) k.parent = up;
                     subjects.remove(s);
                     store.saveSubjects(subjects);
                     final ArrayList<Note> affected = new ArrayList<>();
-                    for (Note n : allNotes) if (s.id.equals(n.subject)) { n.subject = ""; affected.add(n); }
-                    if (section.equals(SUBJ_PREFIX + s.id)) setSection(SEC_ALL);
+                    for (Note n : allNotes) if (s.id.equals(n.subject)) { n.subject = up; affected.add(n); }
+                    if (section.equals(SUBJ_PREFIX + s.id)) setSection(up.isEmpty() ? SEC_ALL : SUBJ_PREFIX + up);
                     refreshSidebar();
                     applyFilter();
                     io.execute(() -> {
@@ -1387,70 +1418,6 @@ public class MainActivity extends Activity {
                             try { store.saveMeta(n); } catch (Exception e) { e.printStackTrace(); }
                         }
                     });
-                });
-    }
-
-    private void newGroup() { newGroup(null); }
-
-    /** Nuovo divisore; se {@code moveInto} non è null, la materia viene spostata nel nuovo divisore. */
-    private void newGroup(final NoteStore.Subject moveInto) {
-        Ui.prompt(this, "Nuovo divisore", "", "Crea", name -> {
-            if (name.isEmpty()) return;
-            NoteStore.Group g = new NoteStore.Group();
-            g.id = UUID.randomUUID().toString();
-            g.name = name;
-            groups.add(g);
-            store.saveGroups(groups);
-            if (moveInto != null) setSubjectGroup(moveInto, g.id);
-            else refreshSidebar();
-        });
-    }
-
-    private void showGroupMenu(View anchor, final NoteStore.Group g) {
-        PopupMenu pm = new PopupMenu(this, anchor);
-        Menu m = pm.getMenu();
-        int i = groups.indexOf(g);
-        m.add(0, 1, 1, "Rinomina");
-        m.add(0, 2, 2, "Sposta su").setEnabled(i > 0);
-        m.add(0, 3, 3, "Sposta giù").setEnabled(i >= 0 && i < groups.size() - 1);
-        m.add(0, 4, 4, danger("Elimina"));
-        pm.setOnMenuItemClickListener(it -> {
-            switch (it.getItemId()) {
-                case 1:
-                    Ui.prompt(this, "Rinomina divisore", g.name, "Rinomina", name -> {
-                        if (name.isEmpty()) return;
-                        g.name = name;
-                        store.saveGroups(groups);
-                        refreshSidebar();
-                    });
-                    break;
-                case 2: moveGroup(g, -1); break;
-                case 3: moveGroup(g, 1); break;
-                case 4: deleteGroup(g); break;
-                default: break;
-            }
-            return true;
-        });
-        pm.show();
-    }
-
-    private void moveGroup(NoteStore.Group g, int dir) {
-        int i = groups.indexOf(g), j = i + dir;
-        if (i < 0 || j < 0 || j >= groups.size()) return;
-        Collections.swap(groups, i, j);
-        store.saveGroups(groups);
-        refreshSidebar();
-    }
-
-    private void deleteGroup(final NoteStore.Group g) {
-        Ui.confirm(this, "Eliminare il divisore?",
-                "Le materie di «" + g.name + "» resteranno, senza divisore. Le note non verranno toccate.", "Elimina", () -> {
-                    groups.remove(g);
-                    boolean changed = false;
-                    for (NoteStore.Subject s : subjects) if (g.id.equals(s.group)) { s.group = ""; changed = true; }
-                    if (changed) store.saveSubjects(subjects);
-                    store.saveGroups(groups);
-                    refreshSidebar();
                 });
     }
 
@@ -1463,27 +1430,16 @@ public class MainActivity extends Activity {
     }
 
     private void showNoteMenu(View anchor, final Note note) {
-        PopupMenu pm = new PopupMenu(this, anchor);
-        Menu m = pm.getMenu();
-        m.add(0, 1, 1, "Rinomina");
-        m.add(0, 2, 2, "Sposta in materia…");
-        m.add(0, 3, 3, "Duplica");
-        m.add(0, 4, 4, "Esporta PDF");
-        m.add(0, 6, 5, "Seleziona");
-        m.add(0, 5, 6, danger("Elimina"));
-        pm.setOnMenuItemClickListener(it -> {
-            switch (it.getItemId()) {
-                case 1: renameNote(note); break;
-                case 2: moveNote(note); break;
-                case 3: duplicateNotes(single(note)); break;
-                case 4: exportNotes(single(note)); break;
-                case 5: deleteNotes(single(note)); break;
-                case 6: enterSelection(note.id); break;
-                default: break;
-            }
-            return true;
-        });
-        pm.show();
+        new Sheet(this).width(260)
+                .heading(note.title == null || note.title.isEmpty() ? "Nota" : note.title)
+                .item("text", "Rinomina", () -> renameNote(note))
+                .item("folder", "Sposta nella cartella…", () -> moveNote(note))
+                .item("duplicate", "Duplica", () -> duplicateNotes(single(note)))
+                .item("pdf", "Esporta PDF", () -> exportNotes(single(note)))
+                .item("check", "Seleziona", () -> enterSelection(note.id))
+                .divider()
+                .danger("trash", "Elimina", () -> deleteNotes(single(note)))
+                .show(anchor);
     }
 
     private static ArrayList<Note> single(Note n) {
@@ -1512,23 +1468,25 @@ public class MainActivity extends Activity {
     /** Scelta della materia per una o più note. */
     private void pickSubjectFor(final ArrayList<Note> notes) {
         if (notes.isEmpty()) return;
-        final String[] names = new String[subjects.size() + 1];
-        final String[] ids = new String[subjects.size() + 1];
-        names[0] = "Nessuna materia";
+        ArrayList<NoteStore.Subject> opts = new ArrayList<>();
+        ArrayList<Integer> depths = new ArrayList<>();
+        tree("", 0, opts, depths, null);
+        final String[] names = new String[opts.size() + 1];
+        final String[] ids = new String[opts.size() + 1];
+        names[0] = "Nessuna cartella";
         ids[0] = "";
         int checked = -1;
         String common = notes.get(0).subject;
         for (Note n : notes) if (!n.subject.equals(common)) { common = null; break; }
         if ("".equals(common)) checked = 0;
-        for (int i = 0; i < subjects.size(); i++) {
-            NoteStore.Subject s = subjects.get(i);
-            NoteStore.Group g = group(s.group);
-            names[i + 1] = g != null ? s.name + " · " + g.name : s.name;
+        for (int i = 0; i < opts.size(); i++) {
+            NoteStore.Subject s = opts.get(i);
+            names[i + 1] = indent(depths.get(i)) + s.name;
             ids[i + 1] = s.id;
             if (s.id.equals(common)) checked = i + 1;
         }
         new AlertDialog.Builder(this)
-                .setTitle(notes.size() == 1 ? "Sposta in materia" : "Sposta " + notes.size() + " note in materia")
+                .setTitle(notes.size() == 1 ? "Sposta nella cartella" : "Sposta " + notes.size() + " note nella cartella")
                 .setSingleChoiceItems(names, checked, (d, which) -> {
                     d.dismiss();
                     moveNotes(notes, ids[which]);
@@ -1742,7 +1700,7 @@ public class MainActivity extends Activity {
 
         selAllBtn = selAction("Seleziona tutte", "check", Ui.INK, v -> toggleSelectAll());
         bar.addView(selAllBtn, selActionParams());
-        bar.addView(selAction("Sposta in materia…", "folder", Ui.INK, v -> withSelection(this::pickSubjectFor)), selActionParams());
+        bar.addView(selAction("Sposta nella cartella…", "folder", Ui.INK, v -> withSelection(this::pickSubjectFor)), selActionParams());
         bar.addView(selAction("Duplica", "duplicate", Ui.INK, v -> withSelection(this::duplicateNotes)), selActionParams());
         bar.addView(selAction("Esporta PDF", "share", Ui.INK, v -> withSelection(this::exportNotes)), selActionParams());
         bar.addView(selAction("Elimina", "trash", Ui.DANGER, v -> withSelection(this::deleteNotes)), selActionParams());

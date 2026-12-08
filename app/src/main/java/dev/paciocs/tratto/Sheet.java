@@ -98,13 +98,18 @@ public final class Sheet {
     public PopupWindow show(View anchor) {
         ScrollView sv = new ScrollView(a);
         sv.addView(box);
-        sv.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, 1, dp(14)));
-        sv.setElevation(dp(8));
+        sv.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(16)));
+        sv.setClipToOutline(true);
+        sv.setVerticalScrollBarEnabled(false);
         pw = new PopupWindow(sv, dp(width), ViewGroup.LayoutParams.WRAP_CONTENT, true);
         pw.setOutsideTouchable(true);
-        pw.setElevation(dp(10));
+        pw.setElevation(dp(12));
         pw.setBackgroundDrawable(new ColorDrawable(0));
-        pw.showAsDropDown(anchor, 0, dp(4), Gravity.END);
+        // allineato al bordo dell'ancora più vicino al centro dello schermo
+        int[] loc = new int[2];
+        anchor.getLocationInWindow(loc);
+        boolean right = loc[0] + anchor.getWidth() / 2 > a.getWindow().getDecorView().getWidth() / 2;
+        pw.showAsDropDown(anchor, 0, dp(6), right ? Gravity.END : Gravity.START);
         return pw;
     }
 
