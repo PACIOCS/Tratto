@@ -36,17 +36,48 @@ public final class WhatsNew {
             if (seen < 0 && pi.firstInstallTime == pi.lastUpdateTime) return;
             String md = sections(a, name, seenName);
             if (md.isEmpty()) return;
-            show(a, "Novità di Tratto " + name, md);
+            show(a, "Novità di Tratto " + name, md, null);
         } catch (Exception e) {
             e.printStackTrace();
         }
     }
 
-    /** Tutto il changelog (dalle impostazioni). */
+    /**
+     * Dalle impostazioni: l'elenco di tutte le versioni, dall'ultima (quella installata) alla 0.1.
+     * Toccandone una si leggono le sue note; «Tutte le versioni» le mostra di seguito.
+     */
     public static void showAll(Activity a) {
-        String md = sections(a, null, null);
-        if (md.isEmpty()) { Ui.toast(a, "Changelog non disponibile"); return; }
-        show(a, "Note della patch", md);
+        ArrayList<String> versions = versions(a);
+        if (versions.isEmpty()) { Ui.toast(a, "Note della patch non disponibili"); return; }
+        String installed = "";
+        try { installed = a.getPackageManager().getPackageInfo(a.getPackageName(), 0).versionName; } catch (Exception ignored) { }
+        String[] items = new String[versions.size() + 1];
+        items[0] = "Tutte le versioni";
+        for (int i = 0; i < versions.size(); i++) {
+            String v = versions.get(i);
+            items[i + 1] = "Tratto " + v + (v.equals(installed) ? "  ·  installata" : "");
+        }
+        new AlertDialog.Builder(a)
+                .setTitle("Note della patch")
+                .setItems(items, (d, w) -> {
+                    if (w == 0) show(a, "Tutte le versioni", sections(a, null, null), () -> showAll(a));
+                    else {
+                        String v = versions.get(w - 1);
+                        show(a, "Tratto " + v, sections(a, v, null), () -> showAll(a));
+                    }
+                })
+                .setNegativeButton("Chiudi", null)
+                .show();
+    }
+
+    /** Le versioni del changelog, dalla più recente. */
+    private static ArrayList<String> versions(Activity a) {
+        ArrayList<String> out = new ArrayList<>();
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(a.getAssets().open("CHANGELOG.md"), StandardCharsets.UTF_8))) {
+            String l;
+            while ((l = br.readLine()) != null) if (l.startsWith("## ")) out.add(l.substring(3).trim());
+        } catch (Exception ignored) { }
+        return out;
     }
 
     /**
@@ -84,7 +115,7 @@ public final class WhatsNew {
         return out.toString().trim();
     }
 
-    private static void show(Activity a, String title, String md) {
+    private static void show(Activity a, String title, String md, Runnable back) {
         float d = a.getResources().getDisplayMetrics().density;
         TextView t = new TextView(a);
         t.setText(Markdown.render(md, Ui.INK, Ui.MUTED, Ui.dark ? 0xFF2A2A2F : 0xFFF0F0F3, d));
@@ -95,10 +126,11 @@ public final class WhatsNew {
         t.setPadding(pad, (int) (8 * d), pad, (int) (8 * d));
         ScrollView sv = new ScrollView(a);
         sv.addView(t);
-        new AlertDialog.Builder(a)
+        AlertDialog.Builder b = new AlertDialog.Builder(a)
                 .setTitle(title)
                 .setView(sv)
-                .setPositiveButton("Ho capito", null)
-                .show();
+                .setPositiveButton(back == null ? "Ho capito" : "Chiudi", null);
+        if (back != null) b.setNegativeButton("Altre versioni", (dlg, which) -> back.run());
+        b.show();
     }
 }

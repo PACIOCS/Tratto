@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.6
+
+#### Modifiche
+- **Tutte le note della patch:** in Impostazioni › Note della patch c'è l'elenco di tutte le versioni, dalla 0.1 a quella installata. Tocca una versione per leggerne le note, oppure «Tutte le versioni» per leggerle di seguito.
+
 ## 0.9.5
 
 #### Correzioni
