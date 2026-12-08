@@ -72,3 +72,7 @@ L'APK esce in `app/build/outputs/apk/release/` ed è firmato con la chiave di de
   - `MainActivity`: la libreria;
   - `Templates`: i modelli di carta;
   - `NoteStore`: il salvataggio.
+
+## Licenza
+
+Rilasciato con licenza [MIT](LICENSE).
