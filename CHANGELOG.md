@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.1
+
+#### Correzioni
+- **Gemini col piano gratuito:** il modello predefinito ora è un «Flash» stabile, incluso nel piano gratuito; se il modello scelto non è disponibile con la chiave (quota zero) o ha finito le richieste, l'app ne prova da sola un altro e, se serve, lo tiene. Messaggi chiari per il limite al minuto e per quello giornaliero.
+
 ## 0.9
 
 #### Modifiche

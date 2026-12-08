@@ -113,7 +113,14 @@ public final class Net {
         if (t instanceof java.net.SocketTimeoutException) return "Il server non ha risposto in tempo";
         if (t instanceof HttpError) {
             HttpError h = (HttpError) t;
-            if (h.code == 429) return "Limite di richieste raggiunto: riprova tra poco (il livello gratuito di Gemini ha limiti al minuto e al giorno)";
+            if (h.code == 429 && Gemini.unavailable(h))
+                return "Nessun modello Gemini disponibile col piano gratuito di questa chiave: in Impostazioni › Assistente AI › Modello scegline uno «Flash»";
+            if (h.code == 429) {
+                String b = h.body == null ? "" : h.body.toLowerCase(java.util.Locale.ROOT);
+                if (b.contains("perday") || b.contains("per_day") || b.contains("per day"))
+                    return "Hai finito le richieste gratuite di oggi per Gemini: si azzerano domani";
+                return "Troppe richieste in poco tempo (il piano gratuito di Gemini ha un limite al minuto): riprova tra un minuto";
+            }
             if (h.code == 400 && h.getMessage().contains("API key")) return "Chiave API non valida";
             if (h.code == 403) return "Accesso negato: " + h.getMessage();
             return h.getMessage();

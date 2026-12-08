@@ -84,17 +84,58 @@ public final class Gemini {
 
     private static final Pattern VER = Pattern.compile("gemini-(\\d+(?:\\.\\d+)?)");
 
-    /** Punteggio per scegliere il modello predefinito: versione più alta, "flash" (veloce e con molto uso gratuito), stabile. */
+    /**
+     * Punteggio per scegliere il modello predefinito: prima i "flash" stabili (veloci e inclusi nel piano gratuito),
+     * poi i più recenti. I "pro" e le anteprime spesso nel piano gratuito non hanno quota: in fondo.
+     */
     private static double score(String name) {
         String n = name.toLowerCase(java.util.Locale.ROOT);
         double s = 0;
         Matcher m = VER.matcher(n);
         if (m.find()) try { s += Double.parseDouble(m.group(1)) * 10; } catch (NumberFormatException ignored) { }
-        if (n.contains("flash")) s += 5;
-        if (n.contains("lite")) s -= 3;
-        if (n.contains("preview") || n.contains("exp")) s -= 2;
-        if (n.contains("latest")) s -= 1;
+        if (n.contains("flash")) s += 100;
+        if (n.contains("lite")) s -= 15;
+        if (n.contains("pro")) s -= 40;
+        if (n.contains("preview") || n.contains("exp")) s -= 25;
+        if (n.contains("latest")) s -= 5;
+        if (n.contains("gemma") || n.contains("thinking") || n.contains("learnlm")) s -= 60;
         return s;
+    }
+
+    /** Il modello non è incluso nel piano della chiave (quota zero), oppure non esiste più. */
+    static boolean unavailable(Net.HttpError e) {
+        String b = e.body == null ? "" : e.body.toLowerCase(java.util.Locale.ROOT);
+        if (e.code == 404) return true;
+        if (e.code == 429 && (b.contains("limit: 0") || b.contains("\"limit\": 0") || b.contains("quota_value\": \"0"))) return true;
+        return e.code == 400 && (b.contains("not supported") || b.contains("not found") || b.contains("is not available"));
+    }
+
+    /** Vale la pena riprovare la stessa richiesta con un altro modello. */
+    private static boolean tryAnother(Net.HttpError e) {
+        return unavailable(e) || e.code == 429 || e.code == 503 || e.code == 500;
+    }
+
+    private static List<ModelInfo> cachedModels;
+    private static String cachedFor;
+
+    /** Il modello scelto, poi gli altri consigliati: per ripiegare se uno non è disponibile. */
+    private static List<String> candidates(Context c, String key) throws IOException {
+        ArrayList<String> out = new ArrayList<>();
+        String cur = model(c);
+        if (!cur.isEmpty()) out.add(cur);
+        try {
+            synchronized (Gemini.class) {
+                if (cachedModels == null || !key.equals(cachedFor)) { cachedModels = listModels(key); cachedFor = key; }
+            }
+            for (ModelInfo m : cachedModels) {
+                if (out.size() >= 4) break;
+                if (!out.contains(m.name)) out.add(m.name);
+            }
+        } catch (IOException e) {
+            if (out.isEmpty()) throw e;
+        }
+        if (out.isEmpty()) throw new IOException("Nessun modello Gemini disponibile per questa chiave");
+        return out;
     }
 
     // ---------------------------------------------------------------- richieste
@@ -147,17 +188,6 @@ public final class Gemini {
         }
     }
 
-    private static String modelOrFail(Context c) throws IOException {
-        String m = model(c);
-        if (m.isEmpty()) {
-            List<ModelInfo> l = listModels(apiKey(c));
-            if (l.isEmpty()) throw new IOException("Nessun modello Gemini disponibile per questa chiave");
-            m = l.get(0).name;
-            setModel(c, m);
-        }
-        return m;
-    }
-
     /** Testo della risposta (le parti di "ragionamento" vengono saltate). */
     private static String textOf(JSONObject r) throws IOException {
         JSONArray cands = r.optJSONArray("candidates");
@@ -178,17 +208,30 @@ public final class Gemini {
         return sb.toString();
     }
 
-    /** Risposta completa (bloccante). */
+    /** Risposta completa (bloccante). Se il modello non è disponibile col piano della chiave ne prova un altro. */
     public static String generate(Context c, Request req) throws IOException {
         String key = apiKey(c);
         if (key.isEmpty()) throw new IOException("Manca la chiave API di Gemini (Impostazioni › Assistente AI)");
-        String model = modelOrFail(c);
-        try {
-            JSONObject r = Net.json(BASE + model + ":generateContent", "POST", headers(key), req.body());
-            return textOf(r);
-        } catch (org.json.JSONException e) {
-            throw new IOException(e);
+        Net.HttpError first = null;
+        for (String model : candidates(c, key)) {
+            try {
+                JSONObject r = Net.json(BASE + model + ":generateContent", "POST", headers(key), req.body());
+                adopt(c, model, first);
+                return textOf(r);
+            } catch (org.json.JSONException e) {
+                throw new IOException(e);
+            } catch (Net.HttpError e) {
+                if (!tryAnother(e)) throw e;
+                if (first == null) first = e;
+            }
         }
+        throw first;
+    }
+
+    /** Un modello di riserva ha funzionato: se quello scelto non è proprio disponibile, si passa a questo. */
+    private static void adopt(Context c, String model, Net.HttpError firstError) {
+        if (model.equals(model(c))) return;
+        if (model(c).isEmpty() || (firstError != null && unavailable(firstError))) setModel(c, model);
     }
 
     /** Risposta JSON (con schema) già interpretata. */
@@ -211,17 +254,26 @@ public final class Gemini {
     public static String stream(Context c, Request req, AtomicBoolean cancel, StreamListener listener) throws IOException {
         String key = apiKey(c);
         if (key.isEmpty()) throw new IOException("Manca la chiave API di Gemini (Impostazioni › Assistente AI)");
-        String model = modelOrFail(c);
         byte[] body;
         try { body = req.body().toString().getBytes(StandardCharsets.UTF_8); }
         catch (org.json.JSONException e) { throw new IOException(e); }
-        HttpURLConnection con = Net.open(BASE + model + ":streamGenerateContent?alt=sse", "POST", headers(key));
-        con.setDoOutput(true);
-        con.setRequestProperty("Content-Type", "application/json; charset=utf-8");
-        con.setFixedLengthStreamingMode(body.length);
-        try (OutputStream os = con.getOutputStream()) { os.write(body); }
-        int code = con.getResponseCode();
-        if (code < 200 || code >= 300) { Net.readText(con); return ""; } // lancia HttpError
+        HttpURLConnection con = null;
+        Net.HttpError first = null;
+        for (String model : candidates(c, key)) {
+            HttpURLConnection k = Net.open(BASE + model + ":streamGenerateContent?alt=sse", "POST", headers(key));
+            k.setDoOutput(true);
+            k.setRequestProperty("Content-Type", "application/json; charset=utf-8");
+            k.setFixedLengthStreamingMode(body.length);
+            try (OutputStream os = k.getOutputStream()) { os.write(body); }
+            int code = k.getResponseCode();
+            if (code >= 200 && code < 300) { con = k; adopt(c, model, first); break; }
+            try { Net.readText(k); } // lancia HttpError
+            catch (Net.HttpError e) {
+                if (!tryAnother(e)) throw e;
+                if (first == null) first = e;
+            }
+        }
+        if (con == null) throw first != null ? first : new IOException("Gemini non ha risposto");
         StringBuilder all = new StringBuilder();
         try (BufferedReader br = new BufferedReader(new InputStreamReader(con.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
