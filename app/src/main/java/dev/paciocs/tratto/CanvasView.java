@@ -1070,8 +1070,10 @@ public class CanvasView extends View {
             }
             case MotionEvent.ACTION_POINTER_DOWN: {
                 int pIdx = e.getActionIndex();
-                if (isStylus(e, pIdx) && !drawIsStylus && state != S_RULER && true) {
-                    // la penna arriva mentre un dito (o il palmo) è già giù: la penna ha la precedenza
+                boolean penBusy = drawIsStylus && (state == S_DRAW || state == S_SEL || state == S_TAP);
+                if (isStylus(e, pIdx) && !penBusy && state != S_RULER) {
+                    // la penna arriva mentre un dito o il palmo è già giù (anche dopo un tratto finito
+                    // col palmo sempre appoggiato): la penna ha la precedenza e scrive subito
                     if (state == S_DRAW) cancelInk();
                     if (state == S_SEL) cancelSelectionDrag();
                     if (state == S_NAV && maxPointers == 1) {

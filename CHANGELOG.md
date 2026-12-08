@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.7
+
+#### Correzioni
+- **Scrivere con la mano appoggiata:** se si alzava la penna tenendo il palmo sullo schermo, i tratti successivi venivano persi finché la mano non si staccava, e restavano solo trattini e puntini. Ora ogni tratto viene scritto per intero anche con il palmo sempre appoggiato.
+
 ## 0.9.6
 
 #### Modifiche
