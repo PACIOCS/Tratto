@@ -100,8 +100,30 @@ public final class Drive {
 
     /** File (non cartelle) dentro la cartella, con le loro appProperties. */
     public static List<RemoteFile> list(String token, String folderId) throws IOException {
+        return query(token, "'" + q(folderId) + "' in parents and trashed=false and mimeType!='" + FOLDER_MIME + "'");
+    }
+
+    /** Tutti i file creati da Tratto con quell'appProperty "kind", in qualsiasi cartella. */
+    public static List<RemoteFile> listByKind(String token, String kind) throws IOException {
+        return query(token, "appProperties has { key='kind' and value='" + q(kind) + "' } and trashed=false");
+    }
+
+    /** Cartella padre del file ("" se non si sa). */
+    public static String parent(String token, String id) throws IOException {
+        JSONArray ps = Net.json(API + "files/" + id + "?fields=parents", "GET", auth(token), null).optJSONArray("parents");
+        return ps != null && ps.length() > 0 ? ps.optString(0) : "";
+    }
+
+    /** La cartella contiene qualcosa (file o sottocartelle non cestinati)? */
+    public static boolean hasChildren(String token, String folderId) throws IOException {
+        String query = "'" + q(folderId) + "' in parents and trashed=false";
+        JSONArray fs = Net.json(API + "files?spaces=drive&pageSize=1&fields=files(id)&q=" + Net.enc(query), "GET", auth(token), null)
+                .optJSONArray("files");
+        return fs != null && fs.length() > 0;
+    }
+
+    private static List<RemoteFile> query(String token, String query) throws IOException {
         ArrayList<RemoteFile> out = new ArrayList<>();
-        String query = "'" + q(folderId) + "' in parents and trashed=false and mimeType!='" + FOLDER_MIME + "'";
         String page = "";
         do {
             String url = API + "files?spaces=drive&pageSize=1000&fields=nextPageToken,files(id,name,size,modifiedTime,appProperties)&q="

@@ -214,16 +214,13 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Ui.BAR);
+        root.setBackgroundColor(Ui.WORKSPACE);
         root.setOnApplyWindowInsetsListener((v, ins) -> {
             android.graphics.Insets sys = ins.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime() | WindowInsets.Type.displayCutout());
             v.setPadding(sys.left, sys.top, sys.right, sys.bottom);
             return WindowInsets.CONSUMED;
         });
 
-        root.addView(buildTopBar());
-        root.addView(buildOptionsPanel());
-        root.addView(divider());
         playerBar = buildPlayerBar();
         playerBar.setVisibility(View.GONE);
         root.addView(playerBar);
@@ -275,6 +272,9 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         addSelAction("Ordina", this::showArrangeMenu);
         addSelAction("Elimina", () -> canvas.deleteSelection());
         stage.addView(selectionBar, new FrameLayout.LayoutParams(-2, dp(40)));
+
+        // niente barra in alto: indietro, strumenti e azioni galleggiano sopra la pagina
+        buildFloatingBars(stage);
 
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, 0, 1f);
         root.addView(stage, sl);
@@ -331,58 +331,149 @@ public class EditorActivity extends Activity implements CanvasView.Host {
 
     private boolean narrowScreen() { return getResources().getConfiguration().screenWidthDp < 600; }
 
-    private View buildTopBar() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(4), dp(4), dp(4), dp(4));
-        bar.setMinimumHeight(dp(56));
+    /** Larghezza massima per un LinearLayout (il pannello degli strumenti non deve coprire i pulsanti ai lati). */
+    private static class MaxWidthLayout extends LinearLayout {
+        int maxW = Integer.MAX_VALUE;
+        MaxWidthLayout(android.content.Context c) { super(c); }
+        @Override protected void onMeasure(int ws, int hs) {
+            int mode = View.MeasureSpec.getMode(ws), size = View.MeasureSpec.getSize(ws);
+            if (mode == View.MeasureSpec.UNSPECIFIED || size > maxW) ws = View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST);
+            super.onMeasure(ws, hs);
+        }
+    }
 
+    private LinearLayout floatingPill() {
+        LinearLayout l = new LinearLayout(this);
+        l.setOrientation(LinearLayout.HORIZONTAL);
+        l.setGravity(Gravity.CENTER_VERTICAL);
+        l.setPadding(dp(4), dp(4), dp(4), dp(4));
+        l.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(26)));
+        l.setElevation(dp(6));
+        return l;
+    }
+
+    private IconButton bMic, bPages;
+    private MaxWidthLayout toolCard;
+
+    private void buildFloatingBars(FrameLayout stage) {
+        int W = getResources().getConfiguration().screenWidthDp;
+        int gap = 12, sideW = 5 * 44 + 8 + 2;
+        // su schermi larghi tutto su una riga, altrimenti gli strumenti vanno sotto
+        boolean oneRow = W - 2 * (sideW + 2 * gap) >= 520;
+
+        // a sinistra: indietro e, durante la registrazione, il tempo
+        LinearLayout left = new LinearLayout(this);
+        left.setOrientation(LinearLayout.HORIZONTAL);
+        left.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout backPill = floatingPill();
         IconButton back = icon("back", v -> finish());
         back.setContentDescription("Indietro");
-        bar.addView(back);
-        titleView = Ui.text(this, note.title, 15, Ui.INK);
-        titleView.setTypeface(Ui.MEDIUM);
-        titleView.setSingleLine(true);
-        titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        titleView.setMaxWidth(dp(narrowScreen() ? 96 : 200));
-        titleView.setPadding(dp(4), dp(8), dp(8), dp(8));
-        titleView.setOnClickListener(v -> Ui.prompt(this, "Rinomina nota", note.title, "Rinomina", s -> {
-            if (s.isEmpty()) return;
-            note.title = s;
-            titleView.setText(s);
-            markDirty();
-        }));
-        bar.addView(titleView);
-
-        // registrazione in corso: piccola etichetta col tempo, toccandola si ferma
+        backPill.addView(back);
+        left.addView(backPill);
         recLabel = Ui.text(this, "", 13, Ui.RECORD);
         recLabel.setTypeface(Typeface.MONOSPACE);
         recLabel.setGravity(Gravity.CENTER_VERTICAL);
-        recLabel.setPadding(dp(8), 0, dp(12), 0);
+        recLabel.setPadding(dp(10), 0, dp(14), 0);
         recLabel.setCompoundDrawablePadding(dp(4));
         recLabel.setCompoundDrawablesRelative(iconDrawable("record_dot", Ui.RECORD, dp(12)), null, null, null);
-        recLabel.setBackground(Ui.outline(Ui.SURFACE, Ui.RECORD, Math.max(1, dp(1)), dp(16)));
+        recLabel.setBackground(Ui.outline(Ui.SURFACE, Ui.RECORD, Math.max(1, dp(1)), dp(18)));
+        recLabel.setElevation(dp(6));
         recLabel.setContentDescription("Registrazione in corso, tocca per fermarla");
         recLabel.setOnClickListener(v -> toggleRecording());
         recLabel.setVisibility(View.GONE);
-        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, dp(32));
-        rl.setMargins(dp(4), 0, dp(4), 0);
-        bar.addView(recLabel, rl);
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, dp(36));
+        rl.setMargins(dp(8), 0, 0, 0);
+        left.addView(recLabel, rl);
+        FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
+        ll.setMargins(dp(gap), dp(gap), 0, 0);
+        stage.addView(left, ll);
 
-        // dock degli strumenti, centrata nello spazio libero; sugli schermi stretti scorre
+        // a destra: annulla, ripeti, condividi, altre funzioni, pagine
+        LinearLayout right = floatingPill();
+        bUndo = icon("undo", v -> canvas.undo());
+        bUndo.setContentDescription("Annulla");
+        bRedo = icon("redo", v -> canvas.redo());
+        bRedo.setContentDescription("Ripeti");
+        IconButton share = icon("share", this::showShareMenu);
+        share.setContentDescription("Condividi");
+        IconButton more = icon("more", this::showMoreMenu);
+        more.setContentDescription("Altre funzioni");
+        bPages = icon("pages", v -> showPageManager());
+        bPages.setContentDescription("Pagine");
+        right.addView(bUndo);
+        right.addView(bRedo);
+        right.addView(share);
+        right.addView(more);
+        right.addView(bPages);
+        if (note.whiteboard) bPages.setVisibility(View.GONE);
+        FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
+        rp.setMargins(0, dp(gap), dp(gap), 0);
+        stage.addView(right, rp);
+
+        // al centro: il pannello degli strumenti, con colori e spessori sotto e le opzioni che si aprono
+        toolCard = new MaxWidthLayout(this);
+        toolCard.setOrientation(LinearLayout.VERTICAL);
+        toolCard.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(20)));
+        toolCard.setElevation(dp(8));
+        toolCard.setClipToOutline(true);
+        toolCard.setPadding(dp(6), 0, dp(6), 0);
+        toolCard.maxW = oneRow ? dp(W - 2 * (sideW + 2 * gap)) : dp(W - 2 * gap);
         toolStrip = buildToolStrip();
+        toolCard.addView(scrollRow(toolStrip), new LinearLayout.LayoutParams(-1, dp(52)));
+        toolCard.addView(divider());
+        LinearLayout quick = new LinearLayout(this);
+        quick.setOrientation(LinearLayout.HORIZONTAL);
+        quick.setGravity(Gravity.CENTER);
+        swatchRow = new LinearLayout(this);
+        swatchRow.setGravity(Gravity.CENTER);
+        quick.addView(swatchRow);
+        quick.addView(dockSep());
+        widthRow = new LinearLayout(this);
+        widthRow.setGravity(Gravity.CENTER);
+        quick.addView(widthRow);
+        bFav = icon("star", this::showFavorites);
+        bFav.setContentDescription("Penne preferite");
+        quick.addView(bFav);
+        toolCard.addView(scrollRow(quick), new LinearLayout.LayoutParams(-1, dp(48)));
+        toolCard.addView(buildOptionsPanel());
+        int cardTop = oneRow ? gap : gap + 52 + 8;
+        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        cp.setMargins(dp(gap), dp(cardTop), dp(gap), 0);
+        stage.addView(toolCard, cp);
+
+        // la prima pagina parte sotto il pannello (con le opzioni chiuse)
+        canvas.topInset = dp(cardTop + 52 + 1 + 48 - 10);
+    }
+
+    private HorizontalScrollView scrollRow(View content) {
         HorizontalScrollView hs = new HorizontalScrollView(this);
         hs.setHorizontalScrollBarEnabled(false);
         hs.setFillViewport(true);
         hs.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        hs.addView(toolStrip, new ViewGroup.LayoutParams(-2, -2));
-        bar.addView(hs, new LinearLayout.LayoutParams(0, -2, 1f));
+        hs.addView(content, new ViewGroup.LayoutParams(-2, -1));
+        return hs;
+    }
 
-        IconButton more = icon("more", this::showMoreMenu);
-        more.setContentDescription("Altre funzioni");
-        bar.addView(more);
-        return bar;
+    private void renameNote() {
+        Ui.prompt(this, "Rinomina nota", note.title, "Rinomina", s -> {
+            if (s.isEmpty()) return;
+            note.title = s;
+            markDirty();
+        });
+    }
+
+    private void showShareMenu(View anchor) {
+        LinearLayout box = menuBox();
+        final PopupWindow[] pw = new PopupWindow[1];
+        Runnable close = () -> { if (pw[0] != null) pw[0].dismiss(); };
+        box.addView(menuHeading("Condividi"));
+        box.addView(menuRow("share", "Condividi come PDF", null, false, v -> { close.run(); sharePdf(); }));
+        box.addView(menuRow("pdf", "Salva PDF in…", null, false, v -> { close.run(); savePdfAs(); }));
+        box.addView(menuRow("image", note.whiteboard ? "Condividi come immagine" : "Condividi pagina come immagine", null, false,
+                v -> { close.run(); sharePageImage(); }));
+        if (!note.recordings.isEmpty())
+            box.addView(menuRow("mic", "Condividi registrazione audio", null, false, v -> { close.run(); shareAudio(); }));
+        pw[0] = showMenu(anchor, box, 300);
     }
 
     private View dockSep() {
@@ -399,32 +490,17 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER);
 
-        bUndo = icon("undo", v -> canvas.undo());
-        bUndo.setContentDescription("Annulla");
-        bRedo = icon("redo", v -> canvas.redo());
-        bRedo.setContentDescription("Ripeti");
-        bar.addView(bUndo);
-        bar.addView(bRedo);
-        bar.addView(dockSep());
-
-        String[] names = {"pen", "highlighter", "eraser", "lasso", "text", "laser"};
-        String[] labels = {"Penna", "Evidenziatore", "Gomma", "Lazo", "Testo", "Puntatore laser"};
-        int[] tools = {CanvasView.TOOL_PEN, CanvasView.TOOL_HIGHLIGHTER, CanvasView.TOOL_ERASER, CanvasView.TOOL_LASSO,
-                CanvasView.TOOL_TEXT, CanvasView.TOOL_LASER};
-        for (int i = 0; i < names.length; i++) {
-            final int t = tools[i];
-            // strumento già attivo: apre o chiude le sue opzioni sotto la barra
-            IconButton b = icon(names[i], v -> {
-                if (canvas.tool == t) setOptionsOpen(!optionsOpen); else selectTool(t);
-            });
-            b.setOnLongClickListener(v -> { selectTool(t); setOptionsOpen(true); return true; });
-            b.setContentDescription(labels[i]);
-            toolButtons[t] = b;
-            bar.addView(b);
-        }
-        IconButton insert = icon("image", this::showInsertMenu);
-        insert.setContentDescription("Inserisci immagine");
+        String[] names = {"pen", "highlighter", "eraser", "lasso", "text"};
+        String[] labels = {"Penna", "Evidenziatore", "Gomma", "Lazo", "Testo"};
+        int[] tools = {CanvasView.TOOL_PEN, CanvasView.TOOL_HIGHLIGHTER, CanvasView.TOOL_ERASER, CanvasView.TOOL_LASSO, CanvasView.TOOL_TEXT};
+        for (int i = 0; i < names.length; i++) bar.addView(toolButton(names[i], labels[i], tools[i]));
+        IconButton insert = icon("plus", this::showInsertMenu);
+        insert.setContentDescription("Inserisci");
         bar.addView(insert);
+        bMic = icon("mic", v -> toggleRecording());
+        bMic.setContentDescription("Registra audio");
+        bar.addView(bMic);
+        bar.addView(dockSep());
         bShapes = icon("shapes", v -> {
             canvas.shapeAuto = !canvas.shapeAuto;
             Settings.setShapeAuto(this, canvas.shapeAuto);
@@ -441,26 +517,24 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         });
         bRuler[0].setContentDescription("Righello");
         bar.addView(bRuler[0]);
-
-        bar.addView(dockSep());
-        swatchRow = new LinearLayout(this);
-        swatchRow.setGravity(Gravity.CENTER);
-        bar.addView(swatchRow);
-        bar.addView(dockSep());
-        widthRow = new LinearLayout(this);
-        widthRow.setGravity(Gravity.CENTER);
-        bar.addView(widthRow);
-
-        bFav = icon("star", this::showFavorites);
-        bFav.setContentDescription("Penne preferite");
-        bar.addView(bFav);
+        bar.addView(toolButton("laser", "Puntatore laser", CanvasView.TOOL_LASER));
         return bar;
+    }
+
+    private IconButton toolButton(String name, String label, int t) {
+        // strumento già attivo: apre o chiude le sue opzioni sotto il pannello
+        IconButton b = icon(name, v -> {
+            if (canvas.tool == t) setOptionsOpen(!optionsOpen); else selectTool(t);
+        });
+        b.setOnLongClickListener(v -> { selectTool(t); setOptionsOpen(true); return true; });
+        b.setContentDescription(label);
+        toolButtons[t] = b;
+        return b;
     }
 
     private View buildOptionsPanel() {
         optionsPanel = new LinearLayout(this);
         optionsPanel.setOrientation(LinearLayout.VERTICAL);
-        optionsPanel.setBackgroundColor(Ui.BAR);
         optionsPanel.addView(divider());
         optionsBar = new LinearLayout(this);
         optionsBar.setOrientation(LinearLayout.HORIZONTAL);
@@ -2029,6 +2103,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         final PopupWindow[] pw = new PopupWindow[1];
         Runnable close = () -> { if (pw[0] != null) pw[0].dismiss(); };
 
+        box.addView(menuRow("text", "Rinomina", note.title, false, v -> { close.run(); renameNote(); }));
+        box.addView(menuDivider());
         box.addView(menuHeading("Studio"));
         box.addView(menuRow("sparkle", "Assistente di studio", "Riassunti, flashcard, quiz e domande sulla nota", false, v -> { close.run(); openStudy(); }));
 
@@ -2059,14 +2135,6 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             }));
         }
 
-        box.addView(menuDivider());
-        box.addView(menuHeading("Condividi"));
-        box.addView(menuRow("share", "Condividi come PDF", null, false, v -> { close.run(); sharePdf(); }));
-        box.addView(menuRow("pdf", "Salva PDF in…", null, false, v -> { close.run(); savePdfAs(); }));
-        box.addView(menuRow("image", note.whiteboard ? "Condividi come immagine" : "Condividi pagina come immagine", null, false,
-                v -> { close.run(); sharePageImage(); }));
-        if (!note.recordings.isEmpty())
-            box.addView(menuRow("mic", "Condividi registrazione audio", null, false, v -> { close.run(); shareAudio(); }));
 
         box.addView(menuDivider());
         box.addView(menuHeading("Dito e penna"));
@@ -2327,6 +2395,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             recording = r;
             recStart = SystemClock.elapsedRealtime();
             recLabel.setVisibility(View.VISIBLE);
+            if (bMic != null) bMic.setActive(true);
             if (Settings.keepScreenOn(this)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             tickRecording();
         } catch (Exception e) {
@@ -2350,6 +2419,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         Note.Recording done = recording;
         recording = null;
         recLabel.setVisibility(View.GONE);
+        if (bMic != null) bMic.setActive(false);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         markDirty();
         Ui.toast(this, "Registrazione salvata (" + Ui.time(done.durationMs) + ")");

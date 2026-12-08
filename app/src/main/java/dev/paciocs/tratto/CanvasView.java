@@ -234,6 +234,25 @@ public class CanvasView extends View {
 
     // palm rejection
     private long lastStylusTime;
+    /** Vista al momento del tocco: se la penna arriva mentre il palmo sta già scorrendo, si torna qui. */
+    private float downTx, downTy, downScale;
+
+    // tratto in corso: i pezzi già chiusi non si ricalcolano a ogni movimento (con tratti lunghi
+    // ricostruire tutto il contorno faceva restare indietro l'inchiostro rispetto alla penna)
+    private static final int LIVE_CHUNK = 40;
+    private final ArrayList<Stroke> liveChunks = new ArrayList<>();
+    private Stroke liveChunksOf;
+    private int liveChunkEnd;
+    // punta vera della penna (la levigatura tiene il tratto un po' indietro) e punti previsti
+    private boolean tailOn;
+    private float tailX, tailY;
+    private final float[] predX = new float[24], predY = new float[24];
+    private int predN;
+    private android.view.MotionPredictor predictor;
+    private final Paint pTail = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    /** Spazio in alto coperto dagli strumenti fluttuanti: la prima pagina parte sotto. */
+    public float topInset = 0;
 
     // righello (in coordinate schermo)
     public boolean rulerOn = false;
@@ -506,7 +525,7 @@ public class CanvasView extends View {
             fitScale = newFit;
             scale = fitScale;
             tx = margin;
-            ty = margin;
+            ty = margin + topInset;
             if (note != null && note.whiteboard) {
                 // lavagna: parti dal centro
                 Page p = note.pages.get(0);
@@ -560,8 +579,9 @@ public class CanvasView extends View {
         }
         if (cw + 2 * m <= W) tx = (W - cw) / 2f;
         else tx = Math.max(W - cw - m, Math.min(m, tx));
-        float minTy = Math.min(m, H - ch - H * 0.35f);
-        ty = Math.max(minTy, Math.min(m, ty));
+        float top = m + topInset;
+        float minTy = Math.min(top, H - ch - H * 0.35f);
+        ty = Math.max(minTy, Math.min(top, ty));
     }
 
     // ---------------------------------------------------------------- lavagna senza bordi
@@ -615,7 +635,7 @@ public class CanvasView extends View {
     public void scrollToPage(int i) {
         if (i < 0 || i >= pageTop.length) return;
         if (horizontalLayout()) tx = 20 * density - pageLeft[i] * scale;
-        else ty = 20 * density - pageTop[i] * scale;
+        else ty = 20 * density + topInset - pageTop[i] * scale;
         transformChanged();
     }
 
@@ -671,7 +691,7 @@ public class CanvasView extends View {
                 drawWhiteboardBackground(canvas, p, vis);
                 if (hw) canvas.drawRenderNode(nodeFor(p));
                 else Renderer.drawItems(canvas, p, images, playbackOn() ? playback : null);
-                if (live != null && inkPage == i) Renderer.drawStroke(canvas, live, 1f);
+                if (live != null && inkPage == i) drawLive(canvas);
                 if (zoomBoxOn && zoomPage == i) {
                     pZoom.setStrokeWidth(2 * density / scale);
                     canvas.drawRect(zoomBox, pZoom);
@@ -698,7 +718,7 @@ public class CanvasView extends View {
             if (live != null && inkPage == i) {
                 canvas.save();
                 canvas.clipRect(0, 0, p.w, p.h);
-                Renderer.drawStroke(canvas, live, 1f);
+                drawLive(canvas);
                 canvas.restore();
             }
             if (zoomBoxOn && zoomPage == i) {
@@ -712,6 +732,76 @@ public class CanvasView extends View {
     }
 
     private final android.graphics.Paint pBoard = new android.graphics.Paint();
+
+    private static boolean chunkable(Stroke s) {
+        return s.tool == Stroke.PEN && (s.color >>> 24) == 0xFF
+                && s.style != Stroke.NEON && s.style != Stroke.GLITTER && s.style != Stroke.GALAXY;
+    }
+
+    private static Stroke subStroke(Stroke s, int from, int to) {
+        Stroke k = s.copyProps();
+        for (int i = from; i <= to; i++) k.add(s.xs[i], s.ys[i], s.ps[i]);
+        return k;
+    }
+
+    /** Tratto in corso: pezzi chiusi in cache + coda, poi il prolungamento fino alla punta della penna. */
+    private void drawLive(Canvas c) {
+        Stroke s = live;
+        if (s == null || s.n == 0) return;
+        if (liveChunksOf != s || shapeLocked || !chunkable(s)) { liveChunks.clear(); liveChunkEnd = 0; liveChunksOf = s; }
+        if (shapeLocked || !chunkable(s)) {
+            Renderer.drawStroke(c, s, 1f);
+        } else {
+            while (s.n - liveChunkEnd > LIVE_CHUNK + 4) {
+                int from = Math.max(0, liveChunkEnd - 2), to = liveChunkEnd + LIVE_CHUNK;
+                liveChunks.add(subStroke(s, from, to));
+                liveChunkEnd = to;
+            }
+            for (Stroke k : liveChunks) Renderer.drawStroke(c, k, 1f);
+            Renderer.drawStroke(c, liveChunkEnd == 0 ? s : subStroke(s, Math.max(0, liveChunkEnd - 2), s.n - 1), 1f);
+        }
+        // dall'ultimo punto alla punta vera e ai punti previsti: l'inchiostro sta sotto la penna
+        if (s.tool != Stroke.PEN || shapeLocked || (!tailOn && predN == 0)) return;
+        pTail.setStyle(Paint.Style.STROKE);
+        pTail.setStrokeCap(Paint.Cap.ROUND);
+        pTail.setStrokeJoin(Paint.Join.ROUND);
+        pTail.setColor(s.color);
+        pTail.setStrokeWidth(Math.max(0.5f, s.isUniform() ? s.width : s.widthAt(s.n - 1)));
+        Path path = new Path();
+        path.moveTo(s.xs[s.n - 1], s.ys[s.n - 1]);
+        if (tailOn) path.lineTo(tailX, tailY);
+        for (int i = 0; i < predN; i++) path.lineTo(predX[i], predY[i]);
+        c.drawPath(path, pTail);
+    }
+
+    private void clearTail() { tailOn = false; predN = 0; }
+
+    /** Aggiorna punta e previsione (coordinate della pagina del tratto). */
+    private void updateTail(MotionEvent e, int idx) {
+        clearTail();
+        if (live == null || inkPage < 0 || rulerSnap != 0 || shapeLocked || live.tool != Stroke.PEN) return;
+        float ox = pageLeft[inkPage], oy = pageTop[inkPage];
+        tailX = docX(e.getX(idx)) - ox; tailY = docY(e.getY(idx)) - oy;
+        tailOn = true;
+        if (predictor == null || !drawIsStylus) return;
+        try {
+            predictor.record(e);
+            if (!predictor.isPredictionAvailable(e.getDeviceId(), e.getSource())) return;
+            MotionEvent pe = predictor.predict(SystemClock.uptimeNanos() + 8_000_000L);
+            if (pe == null) return;
+            int pi = pe.findPointerIndex(drawPointerId);
+            if (pi < 0) pi = 0;
+            float maxD = 28 * density, sx0 = e.getX(idx), sy0 = e.getY(idx);
+            for (int h = 0; h <= pe.getHistorySize() && predN < predX.length; h++) {
+                float sx = h < pe.getHistorySize() ? pe.getHistoricalX(pi, h) : pe.getX(pi);
+                float sy = h < pe.getHistorySize() ? pe.getHistoricalY(pi, h) : pe.getY(pi);
+                if (Math.hypot(sx - sx0, sy - sy0) > maxD) break;
+                predX[predN] = docX(sx) - ox; predY[predN] = docY(sy) - oy;
+                predN++;
+            }
+            pe.recycle();
+        } catch (RuntimeException ignored) { }
+    }
 
     private void drawWhiteboardBackground(Canvas c, Page p, RectF vis) {
         RectF r = new RectF(vis);
@@ -763,12 +853,12 @@ public class CanvasView extends View {
             drawWhiteboardBackground(canvas, p, new RectF(cb));
             if (canvas.isHardwareAccelerated()) canvas.drawRenderNode(nodeFor(p));
             else Renderer.drawItems(canvas, p, images, null);
-            if (live != null && inkPage == i) Renderer.drawStroke(canvas, live, 1f);
+            if (live != null && inkPage == i) drawLive(canvas);
             return;
         }
         if (canvas.isHardwareAccelerated()) canvas.drawRenderNode(nodeFor(p));
         else Renderer.drawPage(canvas, p, pdfFor(p), images, null);
-        if (live != null && inkPage == i) Renderer.drawStroke(canvas, live, 1f);
+        if (live != null && inkPage == i) drawLive(canvas);
     }
 
     private Bitmap pdfFor(Page p) {
@@ -918,7 +1008,13 @@ public class CanvasView extends View {
                 scroller.forceFinished(true);
                 hovering = false;
                 boolean stylus = isStylus(e, 0);
-                if (stylus) { stylusSeen = true; requestUnbufferedDispatch(e); }
+                if (stylus) {
+                    stylusSeen = true;
+                    requestUnbufferedDispatch(e);
+                    startPrediction(e);
+                }
+                downTx = tx; downTy = ty; downScale = scale;
+                drawIsStylus = stylus;
                 if (!stylus && isPalm(e)) { state = S_IGNORE; return true; }
                 if (!stylus && onRuler(e.getX(), e.getY())) {
                     state = S_RULER;
@@ -940,6 +1036,26 @@ public class CanvasView extends View {
                 return true;
             }
             case MotionEvent.ACTION_POINTER_DOWN: {
+                int pIdx = e.getActionIndex();
+                if (isStylus(e, pIdx) && !drawIsStylus && state != S_RULER && true) {
+                    // la penna arriva mentre un dito (o il palmo) è già giù: la penna ha la precedenza
+                    if (state == S_DRAW) cancelInk();
+                    if (state == S_SEL) cancelSelectionDrag();
+                    if (state == S_NAV && maxPointers == 1) {
+                        scroller.forceFinished(true);
+                        tx = downTx; ty = downTy; scale = downScale;
+                        transformChanged();
+                    }
+                    stylusSeen = true;
+                    requestUnbufferedDispatch(e);
+                    startPrediction(e);
+                    downX = e.getX(pIdx); downY = e.getY(pIdx); downTime = e.getEventTime();
+                    drawPointerId = e.getPointerId(pIdx);
+                    drawIsStylus = true;
+                    if (playbackMode) { state = S_TAP; return true; }
+                    startPointerInput(e, pIdx, true);
+                    return true;
+                }
                 if (state == S_IGNORE) return true;
                 if (state == S_RULER && e.getPointerCount() == 2 && !isStylus(e, e.getActionIndex())) {
                     rulerRotating = true;
@@ -990,6 +1106,7 @@ public class CanvasView extends View {
                     }
                     inputMoveScreen(e.getX(idx), e.getY(idx), pressure(e.getPressure(idx)));
                     unitsPerPx = upx;
+                    updateTail(e, idx);
                     invalidate();
                 } else if (state == S_NAV) {
                     moveNav(e);
@@ -999,6 +1116,17 @@ public class CanvasView extends View {
                 return true;
             }
             case MotionEvent.ACTION_POINTER_UP: {
+                if ((state == S_DRAW || state == S_SEL || state == S_TAP) && e.getPointerId(e.getActionIndex()) == drawPointerId) {
+                    // la penna si alza mentre il palmo resta appoggiato: il tratto finisce qui
+                    lastStylusTime = e.getEventTime();
+                    clearTail();
+                    if (state == S_DRAW) finishPointerInput(e);
+                    else if (state == S_SEL) endSelectionDrag();
+                    else onTap(e.getX(e.getActionIndex()), e.getY(e.getActionIndex()));
+                    state = S_IGNORE;
+                    invalidate();
+                    return true;
+                }
                 if (state == S_NAV) {
                     // ricalcola il riferimento con i puntatori rimasti
                     int up = e.getActionIndex();
@@ -1011,6 +1139,7 @@ public class CanvasView extends View {
                 if (state == S_RULER) { state = S_NONE; return true; }
                 if (drawIsStylus) lastStylusTime = e.getEventTime();
                 boolean canceled = (e.getFlags() & MotionEvent.FLAG_CANCELED) != 0;
+                clearTail();
                 if (state == S_DRAW) {
                     if (canceled) cancelInk(); else finishPointerInput(e);
                 } else if (state == S_SEL) {
@@ -1024,6 +1153,7 @@ public class CanvasView extends View {
                 return true;
             }
             case MotionEvent.ACTION_CANCEL: {
+                clearTail();
                 if (state == S_DRAW) cancelInk();
                 if (state == S_SEL) endSelectionDrag();
                 state = S_NONE;
@@ -1043,8 +1173,9 @@ public class CanvasView extends View {
         float major = e.getTouchMajor(0);
         if (major > 0 && major > 34 * density) return true;
         if (!stylusSeen || fingerMode == FINGER_DRAW) return false;
-        if (hovering && e.getEventTime() - lastStylusTime < 1500) return true;
-        return e.getEventTime() - lastStylusTime < 450;
+        // niente più attese: il dito scorre subito anche con la penna vicina; se poi la penna tocca
+        // mentre il palmo sta scorrendo, la vista torna dov'era (vedi ACTION_POINTER_DOWN)
+        return e.getEventTime() - lastStylusTime < 80;
     }
 
     private float pressure(float raw) {
@@ -1058,9 +1189,19 @@ public class CanvasView extends View {
 
     // -------- input dal dispositivo puntatore (schermo -> pagina)
 
-    private void startPointerInput(MotionEvent e, boolean stylus) {
-        float x = e.getX(), y = e.getY();
-        boolean backEnd = e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER;
+    private void startPrediction(MotionEvent e) {
+        if (android.os.Build.VERSION.SDK_INT < 34) return;
+        try {
+            if (predictor == null) predictor = new android.view.MotionPredictor(getContext());
+            predictor.record(e);
+        } catch (RuntimeException ignored) { }
+    }
+
+    private void startPointerInput(MotionEvent e, boolean stylus) { startPointerInput(e, 0, stylus); }
+
+    private void startPointerInput(MotionEvent e, int pi, boolean stylus) {
+        float x = e.getX(pi), y = e.getY(pi);
+        boolean backEnd = e.getToolType(pi) == MotionEvent.TOOL_TYPE_ERASER;
         boolean button = (e.getButtonState() & (MotionEvent.BUTTON_STYLUS_PRIMARY | MotionEvent.BUTTON_SECONDARY)) != 0;
         int buttonTool = -1;
         if (backEnd) buttonTool = TOOL_ERASER;
@@ -1090,9 +1231,9 @@ public class CanvasView extends View {
         }
         if (t == TOOL_TEXT) { state = S_TAP; return; }
         float dy = docY(y), dx = docX(x);
-        int pi = pageAt(dx, dy);
-        smoothP = stylus ? Math.max(0.05f, e.getPressure()) : 0.5f;
-        inkBegin(pi, dx - pageLeft[pi], dy - pageTop[pi], pressure(e.getPressure()), t, 1f / scale);
+        smoothP = stylus ? Math.max(0.05f, e.getPressure(pi)) : 0.5f;
+        int pg = pageAt(dx, dy);
+        inkBegin(pg, dx - pageLeft[pg], dy - pageTop[pg], pressure(e.getPressure(pi)), t, 1f / scale);
         state = S_DRAW;
         invalidate();
     }
@@ -1107,10 +1248,12 @@ public class CanvasView extends View {
     }
 
     private void finishPointerInput(MotionEvent e) {
-        boolean tap = e.getEventTime() - downTime < 250 && Math.hypot(e.getX() - downX, e.getY() - downY) < 8 * density;
+        int pi = Math.max(0, e.findPointerIndex(drawPointerId));
+        float ux = e.getX(pi), uy = e.getY(pi);
+        boolean tap = e.getEventTime() - downTime < 250 && Math.hypot(ux - downX, uy - downY) < 8 * density;
         if (tap && inkTool == TOOL_LASSO) {
             cancelInk();
-            selectAt(e.getX(), e.getY());
+            selectAt(ux, uy);
             return;
         }
         inkEnd();
@@ -2097,7 +2240,7 @@ public class CanvasView extends View {
                 int W = getWidth(), H = getHeight();
                 float cw = totalW * scale, ch = totalH * scale;
                 int minX = (int) Math.min(tx, W - cw - W * 0.35f), maxX = (int) Math.max(tx, 20 * density);
-                int minY = (int) (H - ch - H * 0.35f), maxY = (int) (20 * density);
+                int minY = (int) (H - ch - H * 0.35f), maxY = (int) (20 * density + topInset);
                 if (note.whiteboard) { minX = (int) (W * 0.5f - cw); maxX = (int) (W * 0.5f); minY = (int) (H * 0.5f - ch); maxY = (int) (H * 0.5f); }
                 scroller.fling((int) tx, (int) ty, (int) vx, (int) vy, minX, maxX, Math.min(minY, maxY), maxY);
                 postInvalidateOnAnimation();

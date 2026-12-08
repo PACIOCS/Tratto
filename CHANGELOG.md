@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.9
+
+#### Modifiche
+- **Editor senza barra in alto:** il pulsante per tornare indietro, il pannello degli strumenti e le azioni (annulla, ripeti, condividi, altre funzioni, pagine) galleggiano sopra la pagina. Colori e spessori stanno sotto gli strumenti, nello stesso pannello; toccando lo strumento attivo si aprono le altre opzioni. Rinomina la nota dai tre pallini.
+- **Penna più reattiva:** l'inchiostro arriva fino alla punta anche con la levigatura attiva, il tratto in corso non rallenta più quando è lungo e su Android 14 o successivi il movimento della penna viene previsto.
+- **Scorrimento immediato:** il dito scorre la pagina subito dopo aver scritto, anche con la penna vicina allo schermo. Se la penna tocca mentre il palmo sta spostando la pagina, la pagina torna dov'era e si scrive.
+- **Google Drive in ordine:** nella cartella «Tratto» ci sono «Backup» (i file .tratto) e «PDF», entrambe divise in cartelle per divisore e materia come nell'app. Se una nota cambia materia, i suoi file la seguono; le cartelle rimaste vuote vengono eliminate. I file già caricati vengono spostati da soli.
+
 ## 0.8
 
 #### Modifiche
