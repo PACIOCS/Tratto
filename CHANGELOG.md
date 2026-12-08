@@ -4,9 +4,12 @@
 
 #### Modifiche
 - **Inchiostro immediato:** il tratto in corso viene disegnato direttamente sullo schermo, senza passare per i buffer del sistema, e compare subito sotto la punta della penna (penna, stilografica, pennello e pennarello). Si può spegnere da Impostazioni › Penna e scrittura se su un dispositivo desse problemi.
-- **Nome della nota in cima:** salendo fino all'inizio della nota si vede il suo nome sopra la prima pagina; toccandolo si rinomina.
+- **Nome della nota in cima:** salendo fino all'inizio della nota si vede il suo nome sopra la prima pagina; toccandolo si rinomina. Si può nascondere da Impostazioni › Pagine.
 - **Nome delle nuove note:** in Impostazioni › Pagine si sceglie come chiamarle, per esempio «{data} - {ora}». Le scorciatoie sono {data}, {ora}, {ora-sec}, {giorno}, {gg}, {mese}, {mm}, {anno}, {aa}, {data-breve}, {iso}, {settimana}, {cartella} e {n}, il numero della nota nella cartella; valgono anche i nomi inglesi come {date} e {time}. Mentre scrivi vedi un esempio.
 - **Tavolozza completa:** per le cartelle e per la penna ci sono 80 colori in griglia, più il colore personalizzato.
+- **Dock da spostare:** trascina la dock degli strumenti e agganciala sopra, sotto, a sinistra o a destra. Mentre la sposti lo schermo si scurisce e si vedono i quattro posti; vicino ai lati diventa una colonna, vicino a sopra e sotto una riga, e lasciandola scivola al suo posto. In basso i colori stanno sopra gli strumenti, ai lati in una colonna accanto. La posizione resta per tutte le note.
+- **Icona a tutta forma:** l'icona dell'app è adattiva e riempie la forma scelta dal telefono (anche su One UI, dove prima appariva piccola dentro un riquadro bianco); pronta anche per le icone a tema.
+- **Niente pallino della penna:** avvicinando la penna allo schermo non compare più il cursore, che faceva ridisegnare la pagina a ogni movimento. Mentre scrivi, la pagina non ridisegna più il tratto che lo strato immediato mostra già.
 - **Pannello degli strumenti largo quanto serve:** la larghezza la decidono gli strumenti; le opzioni non lo allargano più fino ai bordi. Sugli schermi stretti strumenti, colori e spessori vanno a capo invece di scorrere.
 - **Adattamento a ogni schermo:** ruotando il tablet o usando l'app in una finestra affiancata, il pannello degli strumenti si risistema da solo. Le barre di selezione mostrano sempre tutti i pulsanti: nella libreria passano alle sole icone se il testo non ci sta, nell'editor vanno a capo.
 - **Note della patch:** le ultime tre versioni sono quelle attuali, le precedenti sono segnate come obsolete.

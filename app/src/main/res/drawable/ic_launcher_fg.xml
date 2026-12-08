@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- I due fogli bianchi del logo, grandi quanto la zona sicura dell'icona (108 x 108) -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M26.5,30 h55 a2.5,2.5 0 0 1 2.5,2.5 v22.5 a2.5,2.5 0 0 1 -2.5,2.5 h-55 a2.5,2.5 0 0 1 -2.5,-2.5 v-22.5 a2.5,2.5 0 0 1 2.5,-2.5 z" />
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M26.5,45 h43 a2.5,2.5 0 0 1 2.5,2.5 v22.5 a2.5,2.5 0 0 1 -2.5,2.5 h-43 a2.5,2.5 0 0 1 -2.5,-2.5 v-22.5 a2.5,2.5 0 0 1 2.5,-2.5 z" />
+</vector>

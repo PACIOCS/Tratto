@@ -11,7 +11,9 @@ import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.PointF;
+import android.graphics.Rect;
 import android.graphics.RectF;
+import android.view.MotionEvent;
 import android.graphics.Typeface;
 import android.graphics.pdf.PdfRenderer;
 import android.media.MediaPlayer;
@@ -349,9 +351,47 @@ public class EditorActivity extends Activity implements CanvasView.Host {
      */
     private static class MaxWidthLayout extends LinearLayout {
         int maxW = Integer.MAX_VALUE;
+        boolean side;
         final ArrayList<View> sizers = new ArrayList<>();
-        MaxWidthLayout(android.content.Context c) { super(c); }
+        /** Trascinamento della dock: parte quando il dito si sposta (i tocchi brevi restano ai pulsanti). */
+        interface Drag { void start(float rx, float ry); void move(float rx, float ry); void end(); boolean blocked(float rx, float ry); }
+        Drag drag;
+        private float dRx, dRy;
+        private boolean dragging;
+        private final int slop;
+        MaxWidthLayout(android.content.Context c) {
+            super(c);
+            slop = android.view.ViewConfiguration.get(c).getScaledTouchSlop() * 2;
+        }
+        private boolean track(MotionEvent e) {
+            if (drag == null) return false;
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    dRx = e.getRawX(); dRy = e.getRawY(); dragging = false;
+                    return false;
+                case MotionEvent.ACTION_MOVE:
+                    if (!dragging && Math.hypot(e.getRawX() - dRx, e.getRawY() - dRy) > slop && !drag.blocked(dRx, dRy)) {
+                        dragging = true;
+                        getParent().requestDisallowInterceptTouchEvent(true);
+                        drag.start(e.getRawX(), e.getRawY());
+                    }
+                    if (dragging) drag.move(e.getRawX(), e.getRawY());
+                    return dragging;
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL:
+                    if (dragging) { dragging = false; drag.end(); return true; }
+                    return false;
+            }
+            return dragging;
+        }
+        @Override public boolean onInterceptTouchEvent(MotionEvent e) { return track(e); }
+        @Override public boolean onTouchEvent(MotionEvent e) {
+            // tocco sul fondo del pannello (fra un pulsante e l'altro): anche da lì si trascina
+            track(e);
+            return true;
+        }
         @Override protected void onMeasure(int ws, int hs) {
+            if (side) { super.onMeasure(ws, hs); return; }
             int mode = View.MeasureSpec.getMode(ws), size = View.MeasureSpec.getSize(ws);
             int cap = mode == View.MeasureSpec.UNSPECIFIED ? maxW : Math.min(maxW, size);
             int inner = Math.max(0, cap - getPaddingLeft() - getPaddingRight()), nat = 0;
@@ -419,8 +459,9 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         b.setForeground(menuRipple());
         b.setContentDescription("Tipo di tratto: " + Stroke.STYLE_NAMES[canvas.penStyle]);
         b.setOnClickListener(this::showStylePicker);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(64), dp(34));
-        lp.setMargins(dp(4), 0, dp(4), 0);
+        boolean vert = dock >= DOCK_LEFT;
+        LinearLayout.LayoutParams lp = vert ? new LinearLayout.LayoutParams(dp(40), dp(28)) : new LinearLayout.LayoutParams(dp(64), dp(34));
+        if (vert) lp.setMargins(0, dp(4), 0, dp(4)); else lp.setMargins(dp(4), 0, dp(4), 0);
         styleBox.addView(b, lp);
         styleBox.addView(dockSep());
     }
@@ -460,15 +501,31 @@ public class EditorActivity extends Activity implements CanvasView.Host {
      */
     private int layoutToolCard() {
         int W = getResources().getConfiguration().screenWidthDp;
-        int gap = 12, sideW = 5 * 44 + 8 + 2;
+        int gap = 12, sideW = 5 * 44 + 8 + 2, below = gap + 52 + 8;
         boolean oneRow = W - 2 * (sideW + 2 * gap) >= 520;
-        toolCard.maxW = oneRow ? dp(W - 2 * (sideW + 2 * gap)) : dp(W - 2 * gap);
-        int cardTop = oneRow ? gap : gap + 52 + 8;
+        int cardTop = oneRow ? gap : below;
         FrameLayout.LayoutParams cp = (FrameLayout.LayoutParams) toolCard.getLayoutParams();
-        if (cp != null) {
-            cp.setMargins(dp(gap), dp(cardTop), dp(gap), 0);
-            toolCard.setLayoutParams(cp);
+        toolCard.side = dock >= DOCK_LEFT;
+        switch (dock) {
+            case DOCK_BOTTOM:
+                toolCard.maxW = dp(W - 2 * gap);
+                if (cp != null) { cp.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL; cp.setMargins(dp(gap), 0, dp(gap), dp(gap)); }
+                break;
+            case DOCK_LEFT:
+            case DOCK_RIGHT:
+                // ai lati: sotto i pulsanti in alto, in colonna (va a capo in un'altra colonna se serve)
+                toolCard.maxW = Integer.MAX_VALUE;
+                if (cp != null) {
+                    cp.gravity = Gravity.TOP | (dock == DOCK_LEFT ? Gravity.START : Gravity.END);
+                    cp.setMargins(dp(gap), dp(below), dp(gap), dp(gap));
+                }
+                break;
+            default:
+                toolCard.maxW = oneRow ? dp(W - 2 * (sideW + 2 * gap)) : dp(W - 2 * gap);
+                if (cp != null) { cp.gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL; cp.setMargins(dp(gap), dp(cardTop), dp(gap), 0); }
         }
+        if (cp != null) toolCard.setLayoutParams(cp);
+        if (optionsFloat != null) optionsFloat.maxW = dp(Math.min(W - 2 * gap, 640));
         toolCard.requestLayout();
         return cardTop;
     }
@@ -570,17 +627,253 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         quickDivider.setVisibility(quickOpen ? View.VISIBLE : View.GONE);
         toolCard.addView(buildOptionsPanel());
         stage.addView(toolCard, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
-        int cardTop = layoutToolCard();
         canvas.frontHoles.add(toolCard);
+        // con la dock ai lati le opzioni dello strumento stanno in un pannello in basso
+        optionsFloat = new MaxWidthLayout(this);
+        optionsFloat.setOrientation(LinearLayout.VERTICAL);
+        optionsFloat.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(20)));
+        optionsFloat.setElevation(dp(8));
+        optionsFloat.setClipToOutline(true);
+        optionsFloat.setVisibility(View.GONE);
+        FrameLayout.LayoutParams ofp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        ofp.setMargins(dp(gap), 0, dp(gap), dp(gap));
+        stage.addView(optionsFloat, ofp);
+        canvas.frontHoles.add(optionsFloat);
+
+        dock = Math.max(DOCK_TOP, Math.min(DOCK_RIGHT, prefs.getInt("dock", DOCK_TOP)));
+        applyDock();
+        int cardTop = layoutToolCard();
+        toolCard.drag = new MaxWidthLayout.Drag() {
+            @Override public void start(float rx, float ry) { dockDragStart(rx, ry); }
+            @Override public void move(float rx, float ry) { dockDragMove(rx, ry); }
+            @Override public void end() { dockDragEnd(); }
+            @Override public boolean blocked(float rx, float ry) {
+                // la fascia delle opzioni scorre in orizzontale: da lì non si trascina
+                if (optionsPanel.getVisibility() != View.VISIBLE || optionsPanel.getParent() != toolCard) return false;
+                Rect r = new Rect();
+                return optionsPanel.getGlobalVisibleRect(r) && r.contains((int) rx, (int) ry);
+            }
+        };
 
         // la prima pagina parte sotto il pannello (con le opzioni chiuse): si ricalcola quando
         // gli strumenti vanno a capo o tornano su una riga (rotazione, finestre affiancate)
-        canvas.topInset = dp(cardTop + 52 + 1 + 48 - 10);
+        canvas.topInset = dock == DOCK_TOP ? dp(cardTop + 52 + 1 + 48 - 10) : dp(gap + 52 - 10);
         quickH = dp(48);
         toolCard.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (quickRow.getVisibility() == View.VISIBLE && quickRow.getHeight() > 0) quickH = quickRow.getHeight();
-            canvas.setTopInset(toolCard.getTop() + toolStrip.getHeight() + 1 + quickH - dp(10));
+            if (dockDragging) return;
+            if (dock == DOCK_TOP) {
+                if (quickRow.getVisibility() == View.VISIBLE && quickRow.getHeight() > 0) quickH = quickRow.getHeight();
+                canvas.setTopInset(toolCard.getTop() + toolStrip.getHeight() + 1 + quickH - dp(10));
+            } else {
+                canvas.setTopInset(dp(12 + 52 - 10));
+            }
+            // con la dock in basso, numero di pagina e zoom salgono sopra di lei
+            FrameLayout.LayoutParams pl = (FrameLayout.LayoutParams) pageCol.getLayoutParams();
+            int want = dock == DOCK_BOTTOM ? toolCard.getHeight() + dp(24) : dp(16);
+            if (pl.bottomMargin != want) { pl.bottomMargin = want; pageCol.setLayoutParams(pl); }
         });
+    }
+
+    // ----------------------------------------------------------------- dock: posizione e trascinamento
+
+    private static final int DOCK_TOP = 0, DOCK_BOTTOM = 1, DOCK_LEFT = 2, DOCK_RIGHT = 3;
+    private int dock = DOCK_TOP;
+    private MaxWidthLayout optionsFloat;
+    private boolean dockDragging;
+
+    /** Orientamento e ordine dei pezzi della dock per la posizione attuale. */
+    private void applyDock() {
+        boolean v = dock >= DOCK_LEFT;
+        toolCard.side = v;
+        toolCard.setOrientation(v ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+        toolCard.setPadding(v ? 0 : dp(6), v ? dp(6) : 0, v ? 0 : dp(6), v ? dp(6) : 0);
+        toolStrip.setVertical(v);
+        ((Flow) quickRow).setVertical(v);
+        toolStrip.setPadding(v ? dp(4) : 0, v ? 0 : dp(4), v ? dp(4) : 0, v ? 0 : dp(4));
+        quickRow.setPadding(v ? dp(4) : 0, v ? 0 : dp(4), v ? dp(4) : 0, v ? 0 : dp(4));
+        for (LinearLayout row : new LinearLayout[]{styleBox, swatchRow, widthRow}) {
+            row.setOrientation(v ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL);
+            row.setLayoutParams(v ? new ViewGroup.MarginLayoutParams(dp(40), -2) : new ViewGroup.MarginLayoutParams(-2, dp(40)));
+        }
+        fixSeps(toolCard, v);
+        quickDivider.setLayoutParams(new LinearLayout.LayoutParams(v ? Math.max(1, dp(1)) : -1, v ? -1 : Math.max(1, dp(1))));
+        // ordine: gli strumenti stanno sempre dal lato del bordo, colori e spessori verso la pagina
+        toolCard.removeAllViews();
+        if (optionsPanel.getParent() != null) ((ViewGroup) optionsPanel.getParent()).removeView(optionsPanel);
+        View optDiv = optionsPanel.getChildAt(0);
+        LinearLayout.LayoutParams row = v ? new LinearLayout.LayoutParams(-2, -2) : new LinearLayout.LayoutParams(-1, -2);
+        switch (dock) {
+            case DOCK_BOTTOM:
+                // la linea delle opzioni va sotto di loro, verso i colori
+                optionsPanel.removeView(optDiv);
+                optionsPanel.addView(optDiv);
+                toolCard.addView(optionsPanel, new LinearLayout.LayoutParams(-1, -2));
+                toolCard.addView(quickRow, row);
+                toolCard.addView(quickDivider);
+                toolCard.addView(toolStrip, new LinearLayout.LayoutParams(-1, -2));
+                break;
+            case DOCK_LEFT:
+                toolCard.addView(toolStrip, new LinearLayout.LayoutParams(-2, -2));
+                toolCard.addView(quickDivider);
+                toolCard.addView(quickRow, row);
+                break;
+            case DOCK_RIGHT:
+                toolCard.addView(quickRow, row);
+                toolCard.addView(quickDivider);
+                toolCard.addView(toolStrip, new LinearLayout.LayoutParams(-2, -2));
+                break;
+            default:
+                optionsPanel.removeView(optDiv);
+                optionsPanel.addView(optDiv, 0);
+                toolCard.addView(toolStrip, new LinearLayout.LayoutParams(-1, -2));
+                toolCard.addView(quickDivider);
+                toolCard.addView(quickRow, row);
+                toolCard.addView(optionsPanel, new LinearLayout.LayoutParams(-1, -2));
+        }
+        optDiv.setVisibility(v ? View.GONE : View.VISIBLE);
+        if (v) optionsFloat.addView(optionsPanel, new LinearLayout.LayoutParams(-1, -2));
+        quickRow.setVisibility(quickOpen ? View.VISIBLE : View.GONE);
+        quickDivider.setVisibility(quickOpen ? View.VISIBLE : View.GONE);
+        refreshSwatches();
+        refreshOptions();
+    }
+
+    /** Separatori dentro la dock: si girano con lei. */
+    private void fixSeps(View v, boolean vertical) {
+        if ("sep".equals(v.getTag())) { v.setLayoutParams(sepParams(vertical)); return; }
+        if (v instanceof ViewGroup) {
+            ViewGroup g = (ViewGroup) v;
+            for (int i = 0; i < g.getChildCount(); i++) fixSeps(g.getChildAt(i), vertical);
+        }
+    }
+
+    private FrameLayout dockShade;
+    private final View[] dockZones = new View[4];
+    private final RectF[] zoneRects = new RectF[4];
+    private int dragZone;
+    private float dragCx, dragCy;
+    private final int[] stageLoc = new int[2];
+    private android.view.ViewTreeObserver.OnPreDrawListener dragFollow;
+
+    /** La dock si stacca: lo schermo si scurisce e compaiono i quattro posti dove agganciarla. */
+    private void dockDragStart(float rx, float ry) {
+        dockDragging = true;
+        stage.getLocationOnScreen(stageLoc);
+        float W = stage.getWidth(), H = stage.getHeight();
+        float g = dp(12), thick = dp(48), below = dp(12 + 52 + 8);
+        float lenH = Math.min(W * 0.46f, dp(420)), lenV = Math.min((H - below - g) * 0.6f, dp(420));
+        zoneRects[DOCK_TOP] = new RectF((W - lenH) / 2, g, (W + lenH) / 2, g + thick);
+        zoneRects[DOCK_BOTTOM] = new RectF((W - lenH) / 2, H - g - thick, (W + lenH) / 2, H - g);
+        zoneRects[DOCK_LEFT] = new RectF(g, below, g + thick, below + lenV);
+        zoneRects[DOCK_RIGHT] = new RectF(W - g - thick, below, W - g, below + lenV);
+        if (dockShade == null) {
+            dockShade = new FrameLayout(this);
+            dockShade.setBackgroundColor(Ui.dark ? 0x99000000 : 0x66000000);
+            for (int i = 0; i < 4; i++) {
+                dockZones[i] = new View(this);
+                dockShade.addView(dockZones[i]);
+            }
+        }
+        if (dockShade.getParent() == null) stage.addView(dockShade, stage.indexOfChild(toolCard), new FrameLayout.LayoutParams(-1, -1));
+        for (int i = 0; i < 4; i++) {
+            RectF r = zoneRects[i];
+            FrameLayout.LayoutParams zl = new FrameLayout.LayoutParams((int) r.width(), (int) r.height());
+            zl.leftMargin = (int) r.left;
+            zl.topMargin = (int) r.top;
+            dockZones[i].setLayoutParams(zl);
+        }
+        dragZone = dock;
+        paintZones();
+        dockShade.setAlpha(0f);
+        dockShade.setVisibility(View.VISIBLE);
+        dockShade.animate().alpha(1f).setDuration(160).start();
+        // durante il trascinamento solo gli strumenti, un po' sollevati
+        quickRow.setVisibility(View.GONE);
+        quickDivider.setVisibility(View.GONE);
+        optionsPanel.setVisibility(View.GONE);
+        optionsFloat.setVisibility(View.GONE);
+        toolCard.animate().scaleX(1.04f).scaleY(1.04f).setDuration(140).start();
+        toolCard.setElevation(dp(16));
+        dragCx = rx - stageLoc[0];
+        dragCy = ry - stageLoc[1];
+        dragFollow = () -> {
+            // il centro della dock resta sotto il dito, anche quando cambia forma
+            toolCard.setTranslationX(dragCx - (toolCard.getLeft() + toolCard.getWidth() / 2f));
+            toolCard.setTranslationY(dragCy - (toolCard.getTop() + toolCard.getHeight() / 2f));
+            return true;
+        };
+        toolCard.getViewTreeObserver().addOnPreDrawListener(dragFollow);
+        toolCard.performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+    }
+
+    private void dockDragMove(float rx, float ry) {
+        dragCx = rx - stageLoc[0];
+        dragCy = ry - stageLoc[1];
+        // il posto più vicino al dito
+        int best = dragZone;
+        float bd = Float.MAX_VALUE;
+        for (int i = 0; i < 4; i++) {
+            RectF r = zoneRects[i];
+            float dx = Math.max(0, Math.max(r.left - dragCx, dragCx - r.right));
+            float dy = Math.max(0, Math.max(r.top - dragCy, dragCy - r.bottom));
+            float d = dx * dx + dy * dy;
+            if (d < bd) { bd = d; best = i; }
+        }
+        if (best != dragZone) {
+            dragZone = best;
+            paintZones();
+            toolCard.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+        }
+        // vicino ai lati la dock si mette in colonna, vicino a sopra e sotto in riga
+        boolean v = dragZone >= DOCK_LEFT;
+        if (toolStrip.isVertical() != v) {
+            toolCard.side = v;
+            toolCard.setOrientation(v ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
+            toolCard.setPadding(v ? 0 : dp(6), v ? dp(6) : 0, v ? 0 : dp(6), v ? dp(6) : 0);
+            toolStrip.setVertical(v);
+            toolStrip.setPadding(v ? dp(4) : 0, v ? 0 : dp(4), v ? dp(4) : 0, v ? 0 : dp(4));
+            toolStrip.setLayoutParams(v ? new LinearLayout.LayoutParams(-2, -2) : new LinearLayout.LayoutParams(-1, -2));
+            fixSeps(toolStrip, v);
+        }
+        toolCard.invalidate();
+    }
+
+    private void paintZones() {
+        for (int i = 0; i < 4; i++) {
+            boolean on = i == dragZone;
+            int fill = on ? ((Ui.ACCENT & 0x00FFFFFF) | 0x40000000) : (Ui.dark ? 0x1FFFFFFF : 0x33FFFFFF);
+            int line = on ? Ui.ACCENT : (Ui.dark ? 0x40FFFFFF : 0x80FFFFFF);
+            dockZones[i].setBackground(Ui.outline(fill, line, Math.max(1, dp(on ? 2 : 1)), dp(24)));
+        }
+    }
+
+    /** La dock si aggancia al posto scelto con un piccolo scivolamento. */
+    private void dockDragEnd() {
+        if (dragFollow != null) toolCard.getViewTreeObserver().removeOnPreDrawListener(dragFollow);
+        dragFollow = null;
+        final float fromX = toolCard.getLeft() + toolCard.getTranslationX() + toolCard.getWidth() / 2f;
+        final float fromY = toolCard.getTop() + toolCard.getTranslationY() + toolCard.getHeight() / 2f;
+        dock = dragZone;
+        prefs.edit().putInt("dock", dock).apply();
+        dockDragging = false;
+        applyDock();
+        layoutToolCard();
+        toolCard.getViewTreeObserver().addOnPreDrawListener(new android.view.ViewTreeObserver.OnPreDrawListener() {
+            @Override public boolean onPreDraw() {
+                toolCard.getViewTreeObserver().removeOnPreDrawListener(this);
+                toolCard.setTranslationX(fromX - (toolCard.getLeft() + toolCard.getWidth() / 2f));
+                toolCard.setTranslationY(fromY - (toolCard.getTop() + toolCard.getHeight() / 2f));
+                toolCard.animate().translationX(0).translationY(0).scaleX(1f).scaleY(1f)
+                        .setInterpolator(new android.view.animation.OvershootInterpolator(0.9f))
+                        .setDuration(320).start();
+                quickRow.setAlpha(0f);
+                quickRow.animate().alpha(1f).setStartDelay(120).setDuration(180).start();
+                return true;
+            }
+        });
+        toolCard.setElevation(dp(8));
+        if (dockShade != null) dockShade.animate().alpha(0f).setDuration(200)
+                .withEndAction(() -> { if (dockShade != null) dockShade.setVisibility(View.GONE); }).start();
     }
 
     private HorizontalScrollView scrollRow(View content) {
@@ -618,10 +911,18 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     private View dockSep() {
         View sep = new View(this);
         sep.setBackgroundColor(Ui.LINE);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(28));
-        lp.setMargins(dp(8), 0, dp(8), 0);
-        sep.setLayoutParams(lp);
+        sep.setTag("sep");
+        sep.setLayoutParams(sepParams(dock >= DOCK_LEFT));
         return sep;
+    }
+
+    /** Separatore verticale nella dock orizzontale, orizzontale in quella ai lati. */
+    private LinearLayout.LayoutParams sepParams(boolean vertical) {
+        LinearLayout.LayoutParams lp = vertical
+                ? new LinearLayout.LayoutParams(dp(28), Math.max(1, dp(1)))
+                : new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(28));
+        if (vertical) lp.setMargins(0, dp(8), 0, dp(8)); else lp.setMargins(dp(8), 0, dp(8), 0);
+        return lp;
     }
 
     /** Strumenti: vanno a capo da soli se lo schermo è stretto, così si vedono tutti. */
@@ -1196,6 +1497,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     private void refreshOptions() {
         if (optionsPanel == null || canvas == null) return;
         optionsPanel.setVisibility(optionsOpen && quickOpen ? View.VISIBLE : View.GONE);
+        if (optionsFloat != null)
+            optionsFloat.setVisibility(optionsPanel.getParent() == optionsFloat && optionsOpen && quickOpen ? View.VISIBLE : View.GONE);
         if (bMoreOpts != null) bMoreOpts.setActive(optionsOpen);
         if (!optionsOpen || !quickOpen) return;
         LinearLayout o = optionsBar;

@@ -150,8 +150,6 @@ public class SettingsActivity extends Activity {
         choice("Tasto della penna", null, BUTTON, () -> Settings.stylusButton(c), v -> Settings.setStylusButton(c, v));
         toggle("Torna alla penna dopo aver cancellato", "Dopo un tratto con la gomma riprende lo strumento precedente",
                 Settings.eraserReturns(c), v -> Settings.setEraserReturns(c, v));
-        toggle("Cursore sopra lo schermo", "Mostra la punta quando la penna è vicina allo schermo",
-                Settings.hoverCursor(c), v -> Settings.setHoverCursor(c, v));
         toggle("Vibrazione", "Un leggero riscontro su gesti e azioni",
                 Settings.haptics(c), v -> Settings.setHaptics(c, v));
 
@@ -167,6 +165,8 @@ public class SettingsActivity extends Activity {
                 Settings.gestureUndo(c), v -> Settings.setGestureUndo(c, v));
 
         section("Pagine");
+        toggle("Nome della nota in cima", "Mostra il nome sopra la prima pagina; toccandolo si rinomina la nota",
+                Settings.showNoteTitle(c), v -> Settings.setShowNoteTitle(c, v));
         Row naming = new Row("Nome delle nuove note", null);
         naming.summary.setText(Settings.formatNoteName(Settings.noteName(c), "Matematica", new java.util.Date()));
         naming.summary.setVisibility(View.VISIBLE);

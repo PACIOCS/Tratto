@@ -5,69 +5,93 @@ import android.view.View;
 import android.view.ViewGroup;
 
 /**
- * Riga che va a capo da sola: i figli stanno uno accanto all'altro e, se lo spazio non basta,
- * continuano sulla riga sotto (centrata). Così su ogni schermo si vede tutto senza scorrere.
- * Larghezza a contenuto: quella della riga più lunga, al massimo lo spazio disponibile.
+ * Riga (o colonna) che va a capo da sola: i figli stanno uno dopo l'altro e, se lo spazio non basta,
+ * continuano sulla riga sotto (o sulla colonna accanto), centrati. Così su ogni schermo si vede tutto
+ * senza scorrere. Le misure sono a contenuto: la riga più lunga, al massimo lo spazio disponibile.
  */
 public class Flow extends ViewGroup {
     private int rowGap;
+    private boolean vertical;
 
     public Flow(Context c) { super(c); }
 
     public void setRowGap(int px) { rowGap = px; requestLayout(); }
 
+    /** In colonna (dock ai lati) invece che in riga. */
+    public void setVertical(boolean v) {
+        if (vertical == v) return;
+        vertical = v;
+        requestLayout();
+    }
+
+    public boolean isVertical() { return vertical; }
+
+    // asse principale = quello lungo cui si mettono i figli; asse trasversale = quello in cui si va a capo
+    private int main(View v) { return vertical ? v.getMeasuredHeight() + margins(v, false) : v.getMeasuredWidth() + margins(v, true); }
+    private int cross(View v) { return vertical ? v.getMeasuredWidth() + margins(v, true) : v.getMeasuredHeight() + margins(v, false); }
+
     @Override protected void onMeasure(int ws, int hs) {
-        int mode = MeasureSpec.getMode(ws);
-        int avail = mode == MeasureSpec.UNSPECIFIED ? Integer.MAX_VALUE : MeasureSpec.getSize(ws) - getPaddingLeft() - getPaddingRight();
-        int lineW = 0, lineH = 0, maxW = 0, totalH = 0, lines = 0;
+        int mainSpec = vertical ? hs : ws;
+        int padMain = vertical ? getPaddingTop() + getPaddingBottom() : getPaddingLeft() + getPaddingRight();
+        int padCross = vertical ? getPaddingLeft() + getPaddingRight() : getPaddingTop() + getPaddingBottom();
+        int avail = MeasureSpec.getMode(mainSpec) == MeasureSpec.UNSPECIFIED ? Integer.MAX_VALUE : MeasureSpec.getSize(mainSpec) - padMain;
+        int unspec = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED);
+        int lineMain = 0, lineCross = 0, maxMain = 0, totalCross = 0;
         for (int i = 0; i < getChildCount(); i++) {
             View v = getChildAt(i);
             if (v.getVisibility() == GONE) continue;
-            measureChild(v, MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED), hs);
-            int w = v.getMeasuredWidth() + margins(v, true), h = v.getMeasuredHeight() + margins(v, false);
-            if (lineW > 0 && lineW + w > avail) {
-                maxW = Math.max(maxW, lineW);
-                totalH += lineH + rowGap;
-                lineW = 0; lineH = 0;
-                lines++;
+            if (vertical) measureChild(v, ws, unspec); else measureChild(v, unspec, hs);
+            int m = main(v), c = cross(v);
+            if (lineMain > 0 && lineMain + m > avail) {
+                maxMain = Math.max(maxMain, lineMain);
+                totalCross += lineCross + rowGap;
+                lineMain = 0; lineCross = 0;
             }
-            lineW += w;
-            lineH = Math.max(lineH, h);
+            lineMain += m;
+            lineCross = Math.max(lineCross, c);
         }
-        maxW = Math.max(maxW, lineW);
-        totalH += lineH;
-        int w = maxW + getPaddingLeft() + getPaddingRight();
-        int h = totalH + getPaddingTop() + getPaddingBottom();
+        maxMain = Math.max(maxMain, lineMain);
+        totalCross += lineCross;
+        int w = vertical ? totalCross + padCross : maxMain + padMain;
+        int h = vertical ? maxMain + padMain : totalCross + padCross;
         setMeasuredDimension(resolveSize(w, ws), resolveSize(h, hs));
     }
 
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
-        int avail = r - l - getPaddingLeft() - getPaddingRight();
-        int y = getPaddingTop();
+        int avail = vertical ? b - t - getPaddingTop() - getPaddingBottom() : r - l - getPaddingLeft() - getPaddingRight();
+        int startMain = vertical ? getPaddingTop() : getPaddingLeft();
+        int pos = vertical ? getPaddingLeft() : getPaddingTop();
         int i = 0, n = getChildCount();
         while (i < n) {
             // una riga alla volta: quanti figli ci stanno, poi centrati
-            int lineW = 0, lineH = 0, j = i;
+            int lineMain = 0, lineCross = 0, j = i;
             for (; j < n; j++) {
                 View v = getChildAt(j);
                 if (v.getVisibility() == GONE) continue;
-                int w = v.getMeasuredWidth() + margins(v, true);
-                if (lineW > 0 && lineW + w > avail) break;
-                lineW += w;
-                lineH = Math.max(lineH, v.getMeasuredHeight() + margins(v, false));
+                int m = main(v);
+                if (lineMain > 0 && lineMain + m > avail) break;
+                lineMain += m;
+                lineCross = Math.max(lineCross, cross(v));
             }
-            int x = getPaddingLeft() + Math.max(0, (avail - lineW) / 2);
+            int at = startMain + Math.max(0, (avail - lineMain) / 2);
             for (int k = i; k < j; k++) {
                 View v = getChildAt(k);
                 if (v.getVisibility() == GONE) continue;
-                MarginLayoutParams m = mlp(v);
-                int cx = x + (m == null ? 0 : m.leftMargin);
-                int cy = y + (lineH - v.getMeasuredHeight()) / 2;
-                v.layout(cx, cy, cx + v.getMeasuredWidth(), cy + v.getMeasuredHeight());
-                x += v.getMeasuredWidth() + margins(v, true);
+                MarginLayoutParams mp = mlp(v);
+                int vw = v.getMeasuredWidth(), vh = v.getMeasuredHeight();
+                if (vertical) {
+                    int cy = at + (mp == null ? 0 : mp.topMargin);
+                    int cx = pos + (lineCross - vw) / 2;
+                    v.layout(cx, cy, cx + vw, cy + vh);
+                } else {
+                    int cx = at + (mp == null ? 0 : mp.leftMargin);
+                    int cy = pos + (lineCross - vh) / 2;
+                    v.layout(cx, cy, cx + vw, cy + vh);
+                }
+                at += main(v);
             }
-            y += lineH + rowGap;
-            if (j == i) j++; // un figlio più largo di tutto: da solo sulla riga
+            pos += lineCross + rowGap;
+            if (j == i) j++; // un figlio più grande di tutto: da solo sulla riga
             i = j;
         }
     }

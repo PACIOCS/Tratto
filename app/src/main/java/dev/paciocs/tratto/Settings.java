@@ -93,6 +93,9 @@ public final class Settings {
     public static void setLowLatency(Context c, boolean v) { put(c, "lowLatency", v); }
 
     // ---------------------------------------------------------------- nome delle nuove note
+    public static boolean showNoteTitle(Context c) { return b(c, "showNoteTitle", true); }
+    public static void setShowNoteTitle(Context c, boolean v) { put(c, "showNoteTitle", v); }
+
     public static final String NOTE_NAME_DEFAULT = "Nota {data}";
     public static String noteName(Context c) {
         String s = prefs(c).getString("noteName", NOTE_NAME_DEFAULT);

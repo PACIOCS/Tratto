@@ -181,6 +181,7 @@ public class CanvasView extends View {
         pressureOn = Settings.pressure(c);
         pressureCurve = Settings.pressureCurve(c);
         smoothing = Settings.smoothing(c);
+        showTitle = Settings.showNoteTitle(c);
         stylusButtonAction = Settings.stylusButton(c);
         eraserReturns = Settings.eraserReturns(c);
         shapeAuto = Settings.shapeAuto(c);
@@ -497,7 +498,11 @@ public class CanvasView extends View {
     }
 
     /** Thread di disegno dello strato: solo il pezzo nuovo del tratto. */
+    /** Lo strato ha disegnato davvero almeno una volta (da allora la tela può lasciargli il tratto in corso). */
+    private volatile boolean frontWorks;
+
     private void drawFront(Canvas c, FrontSeg f) {
+        frontWorks = true;
         if (f.clear) c.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR);
         if (f.s == null) return;
         c.save();
@@ -902,8 +907,11 @@ public class CanvasView extends View {
     private boolean titleTap;
 
     /** Spazio sopra la prima pagina per il nome (solo note a pagine una sotto l'altra). */
+    /** Nome della nota sopra la prima pagina (si può nascondere dalle impostazioni). */
+    public boolean showTitle = true;
+
     private float titleSpace() {
-        return note == null || note.whiteboard || horizontalLayout() || note.pages.isEmpty() ? 0 : 52 * density;
+        return !showTitle || note == null || note.whiteboard || horizontalLayout() || note.pages.isEmpty() ? 0 : 52 * density;
     }
 
     private RectF titleRect() {
@@ -943,6 +951,8 @@ public class CanvasView extends View {
     private void drawLive(Canvas c) {
         Stroke s = live;
         if (s == null || s.n == 0) return;
+        // il tratto in corso è già sullo schermo grazie allo strato immediato: niente doppio lavoro
+        if (frontWorks && frontOn && frontOf == s && front != null) return;
         synchronized (Renderer.class) {
             boolean was = Renderer.darkPaper;
             Renderer.darkPaper = inkPage >= 0 && inkPage < note.pages.size() && note.pages.get(inkPage).isDark();
@@ -1165,17 +1175,6 @@ public class CanvasView extends View {
             if (!laser.isEmpty()) postInvalidateOnAnimation();
         }
         drawRuler(canvas);
-        // cursore in hover
-        if (hovering && hoverCursor && state == S_NONE && !onRuler(hoverX, hoverY)) {
-            if (tool == TOOL_ERASER) {
-                pCursor.setColor(0x99000000);
-                canvas.drawCircle(hoverX, hoverY, eraserSizeDp * density, pCursor);
-            } else if (tool == TOOL_PEN || tool == TOOL_HIGHLIGHTER) {
-                float r = Math.max(2f * density, (tool == TOOL_PEN ? penWidth : hlWidth) * scale / 2f);
-                pCursor.setColor(shownColor(tool == TOOL_PEN ? penColor : hlColor));
-                canvas.drawCircle(hoverX, hoverY, r, pCursor);
-            }
-        }
     }
 
     // ================================================================ input touch
@@ -1193,12 +1192,10 @@ public class CanvasView extends View {
 
     @Override public boolean onHoverEvent(MotionEvent e) {
         if (isStylus(e, 0)) {
+            // la penna vicina serve solo al palm rejection: niente cursore e niente ridisegni,
+            // così il sistema non lavora mentre la punta si avvicina per scrivere
             stylusSeen = true;
             lastStylusTime = e.getEventTime();
-            int a = e.getActionMasked();
-            hovering = a != MotionEvent.ACTION_HOVER_EXIT;
-            hoverX = e.getX(); hoverY = e.getY();
-            invalidate();
             return true;
         }
         return super.onHoverEvent(e);
