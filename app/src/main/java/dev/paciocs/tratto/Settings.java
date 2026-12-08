@@ -88,6 +88,56 @@ public final class Settings {
     public static boolean quickNew(Context c) { return b(c, "quickNew", false); }
     public static void setQuickNew(Context c, boolean v) { put(c, "quickNew", v); }
 
+    /** Inchiostro immediato: il tratto in corso si disegna direttamente sullo schermo. Acceso di base. */
+    public static boolean lowLatency(Context c) { return b(c, "lowLatency", true); }
+    public static void setLowLatency(Context c, boolean v) { put(c, "lowLatency", v); }
+
+    // ---------------------------------------------------------------- nome delle nuove note
+    public static final String NOTE_NAME_DEFAULT = "Nota {data}";
+    public static String noteName(Context c) {
+        String s = prefs(c).getString("noteName", NOTE_NAME_DEFAULT);
+        return s == null || s.trim().isEmpty() ? NOTE_NAME_DEFAULT : s;
+    }
+    public static void setNoteName(Context c, String v) { prefs(c).edit().putString("noteName", v == null ? "" : v.trim()).apply(); }
+
+    /** Segnaposti del nome: italiano, inglese, esempio (per l'elenco nelle impostazioni). */
+    public static final String[][] NAME_TAGS = {
+            {"{data}", "{date}", "8 dic 2026"},
+            {"{ora}", "{time}", "14:32"},
+            {"{ora-sec}", "{time-sec}", "14:32:05"},
+            {"{giorno}", "{day}", "lunedì"},
+            {"{gg}", "{dd}", "08"},
+            {"{mese}", "{month}", "dicembre"},
+            {"{mm}", "{mm}", "12"},
+            {"{anno}", "{year}", "2026"},
+            {"{aa}", "{yy}", "26"},
+            {"{data-breve}", "{short-date}", "08/12/2026"},
+            {"{iso}", "{iso}", "2026-12-08"},
+            {"{settimana}", "{week}", "49"},
+            {"{cartella}", "{folder}", "la cartella aperta"},
+            {"{n}", "{n}", "numero della nota nella cartella"},
+    };
+
+    public static String formatNoteName(String tpl, String folder, java.util.Date when) { return formatNoteName(tpl, folder, when, 1); }
+
+    /** Nome di una nuova nota dal modello (vedi NAME_TAGS); n è il numero della nota nella cartella. */
+    public static String formatNoteName(String tpl, String folder, java.util.Date when, int n) {
+        java.util.Locale it = java.util.Locale.ITALIAN;
+        String dir = folder == null ? "" : folder;
+        String[] fmt = {"d MMM yyyy", "HH:mm", "HH:mm:ss", "EEEE", "dd", "MMMM", "MM", "yyyy", "yy", "dd/MM/yyyy", "yyyy-MM-dd", "w"};
+        String s = tpl;
+        String[][] map = new String[NAME_TAGS.length * 2][];
+        for (int i = 0; i < NAME_TAGS.length; i++) {
+            String v = i < fmt.length ? new java.text.SimpleDateFormat(fmt[i], it).format(when) : i == fmt.length ? dir : String.valueOf(n);
+            map[2 * i] = new String[]{NAME_TAGS[i][0].substring(1, NAME_TAGS[i][0].length() - 1), v};
+            map[2 * i + 1] = new String[]{NAME_TAGS[i][1].substring(1, NAME_TAGS[i][1].length() - 1), v};
+        }
+        for (String[] m : map) s = s.replaceAll("(?i)\\{" + m[0] + "\\}", java.util.regex.Matcher.quoteReplacement(m[1]));
+        // senza cartella non restano trattini o spazi doppi
+        s = s.replaceAll("\\s+", " ").replaceAll("^[\\s\\-–·,]+|[\\s\\-–·,]+$", "").trim();
+        return s.isEmpty() ? "Senza titolo" : s;
+    }
+
     public static boolean defaultHorizontal(Context c) { return b(c, "defaultHorizontal", false); }
     public static void setDefaultHorizontal(Context c, boolean v) { put(c, "defaultHorizontal", v); }
 

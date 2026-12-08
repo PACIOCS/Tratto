@@ -32,11 +32,13 @@ public final class WhatsNew {
             String seenName = p.getString("seenVersionName", "");
             if (seen == code) return;
             p.edit().putLong("seenVersionCode", code).putString("seenVersionName", name).apply();
-            // prima installazione: niente novità da raccontare
-            if (seen < 0 && pi.firstInstallTime == pi.lastUpdateTime) return;
-            String md = sections(a, name, seenName);
+            boolean major = name.matches("[0-9]+[.]0");
+            boolean fresh = seen < 0 && pi.firstInstallTime == pi.lastUpdateTime;
+            // prima installazione: solo il benvenuto delle versioni principali (1.0, 2.0…)
+            if (fresh && !major) return;
+            String md = sections(a, name, fresh ? null : seenName);
             if (md.isEmpty()) return;
-            show(a, "Novità di Tratto " + name, md, null);
+            show(a, major ? "Benvenuto in Tratto " + name + "!" : "Novità di Tratto " + name, md, null);
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -55,7 +57,9 @@ public final class WhatsNew {
         items[0] = "Tutte le versioni";
         for (int i = 0; i < versions.size(); i++) {
             String v = versions.get(i);
-            items[i + 1] = "Tratto " + v + (v.equals(installed) ? "  ·  installata" : "");
+            // le ultime tre versioni sono attuali, quelle prima sono obsolete
+            String tag = v.equals(installed) ? "  ·  installata" : i >= 3 ? "  ·  obsoleta" : "";
+            items[i + 1] = "Tratto " + v + tag;
         }
         new AlertDialog.Builder(a)
                 .setTitle("Note della patch")
@@ -63,7 +67,7 @@ public final class WhatsNew {
                     if (w == 0) show(a, "Tutte le versioni", sections(a, null, null), () -> showAll(a));
                     else {
                         String v = versions.get(w - 1);
-                        show(a, "Tratto " + v, sections(a, v, null), () -> showAll(a));
+                        show(a, "Tratto " + v + (w - 1 >= 3 ? " (obsoleta)" : ""), sections(a, v, null), () -> showAll(a));
                     }
                 })
                 .setNegativeButton("Chiudi", null)
@@ -109,7 +113,7 @@ public final class WhatsNew {
         StringBuilder out = new StringBuilder();
         boolean single = end - start == 1 && from != null;
         for (int i = start; i < end; i++) {
-            if (!single) out.append("# ").append(versions.get(i)).append('\n');
+            if (!single) out.append("# ").append(versions.get(i)).append(i >= 3 ? " · obsoleta" : "").append('\n');
             out.append(bodies.get(i).toString().trim()).append("\n\n");
         }
         return out.toString().trim();

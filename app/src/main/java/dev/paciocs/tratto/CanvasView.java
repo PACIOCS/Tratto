@@ -57,6 +57,8 @@ public class CanvasView extends View {
         void onZoomBoxMoved();
         /** Un tratto di gomma è finito (per "torna alla penna dopo aver cancellato"). */
         void onEraserDone();
+        /** Tocco sul nome della nota, sopra la prima pagina. */
+        default void onTitleTap() { }
     }
 
     // ------------------------------------------------------------ stato documento
@@ -155,9 +157,11 @@ public class CanvasView extends View {
         if (note == null || note.pages.isEmpty()) return c;
         Page p = note.pages.get(Math.min(currentPage(), note.pages.size() - 1));
         if (p.isDark()) {
-            boolean was = Renderer.darkPaper;
-            Renderer.darkPaper = true;
-            try { return Renderer.ink(c); } finally { Renderer.darkPaper = was; }
+            synchronized (Renderer.class) {
+                boolean was = Renderer.darkPaper;
+                Renderer.darkPaper = true;
+                try { return Renderer.ink(c); } finally { Renderer.darkPaper = was; }
+            }
         }
         return inverted(p) ? (invertColor(c) & 0x00FFFFFF) | (c & 0xFF000000) : c;
     }
@@ -258,6 +262,17 @@ public class CanvasView extends View {
 
     /** Spazio in alto coperto dagli strumenti fluttuanti: la prima pagina parte sotto. */
     public float topInset = 0;
+
+    /** Altezza dei pannelli in alto (cambia con lo schermo): se la nota è in cima, resta in cima. */
+    public void setTopInset(float v) {
+        if (Math.abs(v - topInset) < 1) return;
+        boolean atTop = laidOut && note != null && !note.whiteboard && !horizontalLayout()
+                && ty >= 20 * density + topInset + titleSpace() - 1;
+        topInset = v;
+        if (atTop) ty = 20 * density + topInset + titleSpace();
+        clamp();
+        invalidate();
+    }
 
     // righello (in coordinate schermo)
     public boolean rulerOn = false;
@@ -437,6 +452,128 @@ public class CanvasView extends View {
     public void release() {
         worker.shutdownNow();
         handler.removeCallbacksAndMessages(null);
+        if (front != null) { try { front.release(true); } catch (RuntimeException ignored) { } front = null; }
+    }
+
+    // ================================================================ inchiostro immediato (front buffer)
+    //
+    // Con il disegno normale ogni fotogramma passa per due o tre buffer prima di arrivare allo schermo:
+    // l'inchiostro resta indietro di 30-50 ms. Il tratto in corso viene quindi disegnato anche
+    // direttamente nel buffer già sullo schermo (una SurfaceView sopra la tela), pezzo per pezzo
+    // appena arrivano i punti della penna. A penna alzata, quando la tela mostra il tratto, lo strato
+    // si nasconde. La tela continua a disegnare il tratto, così se lo strato non c'è non cambia nulla.
+
+    private static final class FrontSeg {
+        Stroke s;
+        final Matrix m = new Matrix();
+        final RectF clip = new RectF();
+        final ArrayList<RectF> holes = new ArrayList<>();
+        boolean dark, invert, clear;
+    }
+
+    private androidx.graphics.lowlatency.CanvasFrontBufferedRenderer<FrontSeg> front;
+    private Stroke frontOf;
+    private int frontDrawn;
+    private boolean frontClean = true, frontOn;
+    /** Zone coperte dai pannelli dell'editor: l'inchiostro immediato non ci va sopra. */
+    public final ArrayList<View> frontHoles = new ArrayList<>();
+    private final Paint frontInvert = new Paint();
+    private final Runnable frontHide = this::frontHideNow;
+
+    /** Collega lo strato a bassa latenza (dall'editor). Se il dispositivo non lo regge si resta come prima. */
+    public void attachFrontBuffer(android.view.SurfaceView sv) {
+        frontInvert.setColorFilter(invertFilter());
+        try {
+            front = new androidx.graphics.lowlatency.CanvasFrontBufferedRenderer<>(sv,
+                    new androidx.graphics.lowlatency.CanvasFrontBufferedRenderer.Callback<FrontSeg>() {
+                @Override public void onDrawFrontBufferedLayer(Canvas c, int bw, int bh, FrontSeg f) { drawFront(c, f); }
+                @Override public void onDrawMultiBufferedLayer(Canvas c, int bw, int bh, java.util.Collection<? extends FrontSeg> params) {
+                    c.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR);
+                }
+            });
+        } catch (Throwable t) {
+            front = null;
+        }
+    }
+
+    /** Thread di disegno dello strato: solo il pezzo nuovo del tratto. */
+    private void drawFront(Canvas c, FrontSeg f) {
+        if (f.clear) c.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR);
+        if (f.s == null) return;
+        c.save();
+        for (RectF h : f.holes) c.clipOutRect(h);
+        c.concat(f.m);
+        c.clipRect(f.clip);
+        int layer = -1;
+        if (f.invert) {
+            RectF b = new RectF();
+            f.s.path().computeBounds(b, false);
+            float w = f.s.width * 2 + 4;
+            b.inset(-w, -w);
+            layer = c.saveLayer(b, frontInvert);
+        }
+        synchronized (Renderer.class) {
+            boolean was = Renderer.darkPaper;
+            Renderer.darkPaper = f.dark;
+            try { Renderer.drawStroke(c, f.s, 1f); } finally { Renderer.darkPaper = was; }
+        }
+        if (layer >= 0) c.restoreToCount(layer);
+        c.restore();
+    }
+
+    /** Solo tratti a tinta unita: le texture e i colori che cambiano lungo il tratto non si possono dividere in pezzi. */
+    private static boolean frontStyle(Stroke s) {
+        if (s.tool != Stroke.PEN || (s.color >>> 24) != 0xFF) return false;
+        return s.style == Stroke.BALLPOINT || s.style == Stroke.FOUNTAIN || s.style == Stroke.BRUSH || s.style == Stroke.MARKER;
+    }
+
+    /** Dopo ogni gruppo di punti della penna: manda allo strato il pezzo nuovo. */
+    private void frontPush() {
+        Stroke s = live;
+        if (front == null || s == null || !drawIsStylus || shapeLocked || rulerSnap != 0 || inkPage < 0
+                || inkPage >= note.pages.size() || !frontStyle(s)) return;
+        if (frontOf != s) { frontOf = s; frontDrawn = 0; }
+        if (s.n <= frontDrawn) return;
+        int from = Math.max(0, frontDrawn - 1);
+        FrontSeg f = new FrontSeg();
+        f.s = subStroke(s, from, s.n - 1);
+        Page p = note.pages.get(inkPage);
+        f.m.setScale(scale, scale);
+        f.m.postTranslate(tx + pageLeft[inkPage] * scale, ty + pageTop[inkPage] * scale);
+        f.clip.set(0, 0, p.w, p.h);
+        f.dark = p.isDark();
+        f.invert = inverted(p);
+        f.clear = frontClean;
+        int[] me = new int[2], it = new int[2];
+        getLocationInWindow(me);
+        for (View v : frontHoles) {
+            if (v == null || v.getVisibility() != View.VISIBLE || !v.isAttachedToWindow()) continue;
+            v.getLocationInWindow(it);
+            float l = it[0] - me[0], t = it[1] - me[1];
+            f.holes.add(new RectF(l, t, l + v.getWidth(), t + v.getHeight()));
+        }
+        frontDrawn = s.n;
+        frontClean = false;
+        frontOn = true;
+        handler.removeCallbacks(frontHide);
+        try { front.renderFrontBufferedLayer(f); } catch (RuntimeException e) { front = null; }
+    }
+
+    /** A penna alzata: si nasconde lo strato appena la tela ha mostrato il tratto. */
+    private void frontScheduleHide() {
+        if (!frontOn) return;
+        handler.removeCallbacks(frontHide);
+        handler.postDelayed(frontHide, 120);
+    }
+
+    /** Subito (la vista si sposta, il tratto diventa una forma, si annulla): lo strato non deve restare indietro. */
+    private void frontHideNow() {
+        handler.removeCallbacks(frontHide);
+        frontOf = null;
+        if (front == null || !frontOn) return;
+        frontOn = false;
+        frontClean = true;
+        try { front.cancel(); } catch (RuntimeException e) { front = null; }
     }
 
     // ================================================================ layout pagine
@@ -551,7 +688,7 @@ public class CanvasView extends View {
             fitScale = newFit;
             scale = fitScale;
             tx = margin;
-            ty = margin + topInset;
+            ty = margin + topInset + titleSpace();
             if (note != null && note.whiteboard) {
                 // lavagna: parti dal centro
                 Page p = note.pages.get(0);
@@ -605,7 +742,7 @@ public class CanvasView extends View {
         }
         if (cw + 2 * m <= W) tx = (W - cw) / 2f;
         else tx = Math.max(W - cw - m, Math.min(m, tx));
-        float top = m + topInset;
+        float top = m + topInset + titleSpace();
         float minTy = Math.min(top, H - ch - H * 0.35f);
         ty = Math.max(minTy, Math.min(top, ty));
     }
@@ -651,6 +788,7 @@ public class CanvasView extends View {
     }
 
     private void transformChanged() {
+        frontHideNow();
         if (note != null && note.whiteboard) { handler.removeCallbacks(growCheck); handler.postDelayed(growCheck, 120); }
         clamp();
         invalidate();
@@ -661,7 +799,7 @@ public class CanvasView extends View {
     public void scrollToPage(int i) {
         if (i < 0 || i >= pageTop.length) return;
         if (horizontalLayout()) tx = 20 * density - pageLeft[i] * scale;
-        else ty = 20 * density + topInset - pageTop[i] * scale;
+        else ty = 20 * density + topInset + (i == 0 ? titleSpace() : 0) - pageTop[i] * scale;
         transformChanged();
     }
 
@@ -755,8 +893,38 @@ public class CanvasView extends View {
             canvas.restore();
         }
         drawPageJoins(canvas);
+        drawTitle(canvas);
         drawOverlay(canvas);
     }
+
+    // ---------------------------------------------------------------- nome della nota in cima
+    private final android.text.TextPaint pTitle = new android.text.TextPaint(Paint.ANTI_ALIAS_FLAG);
+    private boolean titleTap;
+
+    /** Spazio sopra la prima pagina per il nome (solo note a pagine una sotto l'altra). */
+    private float titleSpace() {
+        return note == null || note.whiteboard || horizontalLayout() || note.pages.isEmpty() ? 0 : 52 * density;
+    }
+
+    private RectF titleRect() {
+        if (titleSpace() == 0) return null;
+        float top = ty + pageTop[0] * scale;
+        float l = tx + pageLeft[0] * scale, r = l + note.pages.get(0).w * scale;
+        return new RectF(l, top - titleSpace(), r, top);
+    }
+
+    private void drawTitle(Canvas c) {
+        RectF r = titleRect();
+        if (r == null || r.bottom < 0 || r.top > getHeight()) return;
+        String t = note.title == null || note.title.trim().isEmpty() ? "Senza titolo" : note.title.trim();
+        pTitle.setTypeface(Ui.MEDIUM);
+        pTitle.setTextSize(20 * getResources().getConfiguration().fontScale * density);
+        pTitle.setColor(Ui.INK);
+        float max = Math.max(40 * density, Math.min(r.width(), getWidth() - r.left - 16 * density));
+        CharSequence shown = android.text.TextUtils.ellipsize(t, pTitle, max, android.text.TextUtils.TruncateAt.END);
+        c.drawText(shown, 0, shown.length(), Math.max(16 * density, r.left), r.bottom - 16 * density, pTitle);
+    }
+
 
     private final android.graphics.Paint pBoard = new android.graphics.Paint();
 
@@ -775,9 +943,11 @@ public class CanvasView extends View {
     private void drawLive(Canvas c) {
         Stroke s = live;
         if (s == null || s.n == 0) return;
-        boolean was = Renderer.darkPaper;
-        Renderer.darkPaper = inkPage >= 0 && inkPage < note.pages.size() && note.pages.get(inkPage).isDark();
-        try { drawLiveIn(c, s); } finally { Renderer.darkPaper = was; }
+        synchronized (Renderer.class) {
+            boolean was = Renderer.darkPaper;
+            Renderer.darkPaper = inkPage >= 0 && inkPage < note.pages.size() && note.pages.get(inkPage).isDark();
+            try { drawLiveIn(c, s); } finally { Renderer.darkPaper = was; }
+        }
     }
 
     private void drawLiveIn(Canvas c, Stroke s) {
@@ -813,6 +983,7 @@ public class CanvasView extends View {
     private void updateTail(MotionEvent e, int idx) {
         clearTail();
         if (live == null || inkPage < 0 || rulerSnap != 0 || shapeLocked || live.tool != Stroke.PEN) return;
+        if (frontOn && frontOf == live) return;
         float ox = pageLeft[inkPage], oy = pageTop[inkPage];
         tailX = docX(e.getX(idx)) - ox; tailY = docY(e.getY(idx)) - oy;
         tailOn = true;
@@ -1060,6 +1231,9 @@ public class CanvasView extends View {
                 multiMoved = false;
                 drawPointerId = e.getPointerId(0);
                 drawIsStylus = stylus;
+                RectF tr = titleRect();
+                titleTap = tr != null && tr.contains(e.getX(), e.getY());
+                if (titleTap) { state = S_TAP; return true; }
                 if (stylus || fingerCanDraw()) {
                     if (playbackMode) { state = S_TAP; return true; }
                     startPointerInput(e, stylus);
@@ -1141,6 +1315,7 @@ public class CanvasView extends View {
                     }
                     inputMoveScreen(e.getX(idx), e.getY(idx), pressure(e.getPressure(idx)));
                     unitsPerPx = upx;
+                    frontPush();
                     updateTail(e, idx);
                     invalidate();
                 } else if (state == S_NAV) {
@@ -1155,7 +1330,7 @@ public class CanvasView extends View {
                     // la penna si alza mentre il palmo resta appoggiato: il tratto finisce qui
                     lastStylusTime = e.getEventTime();
                     clearTail();
-                    if (state == S_DRAW) finishPointerInput(e);
+                    if (state == S_DRAW) { finishPointerInput(e); frontScheduleHide(); }
                     else if (state == S_SEL) endSelectionDrag();
                     else onTap(e.getX(e.getActionIndex()), e.getY(e.getActionIndex()));
                     state = S_IGNORE;
@@ -1177,6 +1352,7 @@ public class CanvasView extends View {
                 clearTail();
                 if (state == S_DRAW) {
                     if (canceled) cancelInk(); else finishPointerInput(e);
+                    frontScheduleHide();
                 } else if (state == S_SEL) {
                     endSelectionDrag();
                 } else if (state == S_TAP) {
@@ -1189,6 +1365,7 @@ public class CanvasView extends View {
             }
             case MotionEvent.ACTION_CANCEL: {
                 clearTail();
+                frontHideNow();
                 if (state == S_DRAW) cancelInk();
                 if (state == S_SEL) endSelectionDrag();
                 state = S_NONE;
@@ -1270,6 +1447,7 @@ public class CanvasView extends View {
         int pg = pageAt(dx, dy);
         inkBegin(pg, dx - pageLeft[pg], dy - pageTop[pg], pressure(e.getPressure(pi)), t, 1f / scale);
         state = S_DRAW;
+        frontPush();
         invalidate();
     }
 
@@ -1327,6 +1505,11 @@ public class CanvasView extends View {
     }
 
     private void onTap(float x, float y) {
+        if (titleTap) {
+            titleTap = false;
+            if (!playbackMode && host != null) host.onTitleTap();
+            return;
+        }
         float dy = docY(y);
         int pi = pageAt(docX(x), dy);
         float px = docX(x) - pageLeft[pi], py = dy - pageTop[pi];
@@ -1586,6 +1769,7 @@ public class CanvasView extends View {
 
     private void cancelInk() {
         handler.removeCallbacks(holdRunnable);
+        frontHideNow();
         if (inkPage >= 0 && inkTool == TOOL_ERASER && eraseSnapshot != null && erasedSomething) {
             Page pg = note.pages.get(inkPage);
             pg.items = new ArrayList<>(eraseSnapshot);
@@ -1606,6 +1790,7 @@ public class CanvasView extends View {
         if (shape == null) return;
         ShapeRecognizer.apply(live, shape);
         shapeLocked = true;
+        frontHideNow();
         shapePts = shape;
         shapeLockX = lastPX;
         shapeLockY = lastPY;

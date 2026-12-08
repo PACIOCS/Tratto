@@ -134,6 +134,8 @@ public class SettingsActivity extends Activity {
                 Settings.darkPages(c), v -> Settings.setDarkPages(c, v));
 
         section("Penna e scrittura");
+        toggle("Inchiostro immediato", "Il tratto compare subito sotto la punta. Spegnilo solo se sul tuo dispositivo vedi tratti strani mentre scrivi",
+                Settings.lowLatency(c), v -> Settings.setLowLatency(c, v));
         toggle("Rifiuto del palmo", "Ignora la mano appoggiata mentre usi la penna",
                 Settings.palmRejection(c), v -> Settings.setPalmRejection(c, v));
         choice("Uso del dito", null, FINGER, () -> Settings.fingerMode(c), v -> Settings.setFingerMode(c, v));
@@ -165,6 +167,12 @@ public class SettingsActivity extends Activity {
                 Settings.gestureUndo(c), v -> Settings.setGestureUndo(c, v));
 
         section("Pagine");
+        Row naming = new Row("Nome delle nuove note", null);
+        naming.summary.setText(Settings.formatNoteName(Settings.noteName(c), "Matematica", new java.util.Date()));
+        naming.summary.setVisibility(View.VISIBLE);
+        naming.setChevron();
+        naming.setOnClickListener(v -> editNoteName(naming));
+        addRow(naming);
         Row model = new Row("Modello predefinito", "Il foglio proposto per le nuove note");
         model.setValue(Templates.name(Settings.defaultTemplate(c)));
         model.setChevron();
@@ -343,6 +351,63 @@ public class SettingsActivity extends Activity {
 
     // =====================================================================
     // sezioni e righe
+
+    /** Modello del nome delle nuove note, con anteprima e segnaposti da toccare. */
+    private void editNoteName(Row row) {
+        final Context c = this;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        android.widget.EditText e = new android.widget.EditText(this);
+        e.setSingleLine(true);
+        e.setText(Settings.noteName(c));
+        e.setSelection(e.getText().length());
+        box.addView(e);
+        TextView preview = Ui.text(this, "", 13, Ui.MUTED);
+        preview.setPadding(dp(4), dp(6), dp(4), dp(12));
+        box.addView(preview);
+        Runnable upd = () -> preview.setText("Esempio: " + Settings.formatNoteName(e.getText().toString(), "Matematica", new java.util.Date()));
+        upd.run();
+        e.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int a, int b, int d) { }
+            @Override public void onTextChanged(CharSequence s, int a, int b, int d) { }
+            @Override public void afterTextChanged(android.text.Editable s) { upd.run(); }
+        });
+        // segnaposti: toccandoli si inseriscono dove sta il cursore
+        android.widget.GridLayout chips = new android.widget.GridLayout(this);
+        chips.setColumnCount(getResources().getConfiguration().screenWidthDp >= 600 ? 2 : 1);
+        TextView hint = Ui.text(this, "Tocca per inserire. Valgono anche i nomi inglesi, come {date} e {time}.", 12, Ui.MUTED);
+        hint.setPadding(dp(4), 0, dp(4), dp(8));
+        box.addView(hint);
+        for (String[] t : Settings.NAME_TAGS) {
+            TextView chip = Ui.text(this, t[0] + "  " + t[2], 13, Ui.INK);
+            chip.setPadding(dp(12), dp(8), dp(12), dp(8));
+            chip.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(16)));
+            chip.setOnClickListener(v -> {
+                int st = Math.max(0, e.getSelectionStart()), en = Math.max(0, e.getSelectionEnd());
+                e.getText().replace(Math.min(st, en), Math.max(st, en), t[0]);
+            });
+            android.widget.GridLayout.LayoutParams gl = new android.widget.GridLayout.LayoutParams();
+            gl.setMargins(0, 0, dp(8), dp(8));
+            chips.addView(chip, gl);
+        }
+        box.addView(chips);
+        ScrollView sv = new ScrollView(this);
+        sv.addView(box);
+        new AlertDialog.Builder(this)
+                .setTitle("Nome delle nuove note")
+                .setView(sv)
+                .setPositiveButton("Salva", (d, w) -> {
+                    Settings.setNoteName(c, e.getText().toString());
+                    row.summary.setText(Settings.formatNoteName(Settings.noteName(c), "Matematica", new java.util.Date()));
+                })
+                .setNeutralButton("Predefinito", (d, w) -> {
+                    Settings.setNoteName(c, Settings.NOTE_NAME_DEFAULT);
+                    row.summary.setText(Settings.formatNoteName(Settings.NOTE_NAME_DEFAULT, "Matematica", new java.util.Date()));
+                })
+                .setNegativeButton("Annulla", null)
+                .show();
+    }
 
     private void section(String label) {
         TextView t = Ui.text(this, label, 13, Ui.MUTED);

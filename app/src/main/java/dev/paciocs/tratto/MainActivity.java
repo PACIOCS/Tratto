@@ -184,6 +184,7 @@ public class MainActivity extends Activity {
     @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        selIconsOnly = false; // con la nuova larghezza si riprova con i pulsanti con il testo
         buildUi();
     }
 
@@ -653,6 +654,15 @@ public class MainActivity extends Activity {
 
     /** Id della materia selezionata, oppure "" se la sezione non è una materia. */
     private String currentSubjectId() { return subjectIdOf(section); }
+
+    /** Nome di una nuova nota secondo il modello delle impostazioni. */
+    private String newNoteName() {
+        NoteStore.Subject s = subject(currentSubjectId());
+        String sid = currentSubjectId();
+        int n = 1;
+        for (Note x : allNotes) if (sid == null || sid.isEmpty() || sid.equals(x.subject)) n++;
+        return Settings.formatNoteName(Settings.noteName(this), s == null ? "" : s.name, new Date(), n);
+    }
 
     private boolean inSection(Note n, String sec, long now) {
         switch (sec) {
@@ -1255,36 +1265,7 @@ public class MainActivity extends Activity {
         box.addView(name, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         box.addView(label("Colore"));
-        HorizontalScrollView hs = new HorizontalScrollView(this);
-        hs.setHorizontalScrollBarEnabled(false);
-        LinearLayout swRow = new LinearLayout(this);
-        swRow.setOrientation(LinearLayout.HORIZONTAL);
-        swRow.setPadding(0, dp(2), 0, dp(2));
-        final ArrayList<View> swatches = new ArrayList<>();
-        final Runnable[] refresh = new Runnable[1];
-        for (int i = 0; i < SUBJECT_COLORS.length; i++) {
-            final int c = SUBJECT_COLORS[i];
-            View sw = new View(this);
-            sw.setContentDescription(SUBJECT_COLOR_NAMES[i]);
-            sw.setOnClickListener(v -> { color[0] = c; refresh[0].run(); });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(32), dp(32));
-            lp.rightMargin = dp(12);
-            swRow.addView(sw, lp);
-            swatches.add(sw);
-        }
-        hs.addView(swRow);
-        box.addView(hs);
-
-        refresh[0] = () -> {
-            for (int i = 0; i < swatches.size(); i++) {
-                boolean on = SUBJECT_COLORS[i] == color[0];
-                GradientDrawable g = dot(SUBJECT_COLORS[i]);
-                if (on) g.setStroke(dp(3), Ui.INK);
-                swatches.get(i).setBackground(g);
-                swatches.get(i).setSelected(on);
-            }
-        };
-        refresh[0].run();
+        addColorChooser(box, color);
 
         ScrollView sv = new ScrollView(this);
         sv.addView(box);
@@ -1360,43 +1341,43 @@ public class MainActivity extends Activity {
         });
     }
 
+    /** Tavolozza completa più il colore personalizzato; la scelta sta in color[0]. */
+    private ColorGrid addColorChooser(LinearLayout box, final int[] color) {
+        ColorGrid grid = new ColorGrid(this, color[0], c -> color[0] = c);
+        box.addView(grid, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final int[] out = new int[1];
+        LinearLayout custom = ColorGrid.custom(this, color[0], out, () -> { color[0] = out[0]; grid.setSelected(out[0]); });
+        custom.setVisibility(View.GONE);
+        TextView more = Ui.text(this, "Colore personalizzato…", 14, Ui.ACCENT);
+        more.setTypeface(Ui.MEDIUM);
+        more.setPadding(0, dp(12), 0, dp(8));
+        more.setOnClickListener(v -> {
+            boolean open = custom.getVisibility() != View.VISIBLE;
+            custom.setVisibility(open ? View.VISIBLE : View.GONE);
+            more.setText(open ? "Nascondi colore personalizzato" : "Colore personalizzato…");
+        });
+        box.addView(more);
+        box.addView(custom, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return grid;
+    }
+
     private void pickSubjectColor(final NoteStore.Subject s) {
-        LinearLayout list = new LinearLayout(this);
-        list.setOrientation(LinearLayout.VERTICAL);
-        list.setPadding(dp(8), dp(8), dp(8), dp(8));
-        final AlertDialog[] dlg = new AlertDialog[1];
-        for (int i = 0; i < SUBJECT_COLORS.length; i++) {
-            final int color = SUBJECT_COLORS[i];
-            boolean cur = color == s.color;
-            LinearLayout row = navRowBase(cur);
-            View d = new View(this);
-            d.setBackground(dot(color));
-            row.addView(d, new LinearLayout.LayoutParams(dp(20), dp(20)));
-            TextView t = Ui.text(this, SUBJECT_COLOR_NAMES[i], 15, Ui.INK);
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-            lp.leftMargin = dp(16);
-            row.addView(t, lp);
-            if (cur) {
-                View ck = new View(this);
-                ck.setBackground(new IconDrawable("check", Ui.ACCENT, dp(18)));
-                row.addView(ck, new LinearLayout.LayoutParams(dp(20), dp(20)));
-            }
-            row.setOnClickListener(v -> {
-                s.color = color;
-                store.saveSubjects(subjects);
-                refreshSidebar();
-                applyFilter();
-                if (dlg[0] != null) dlg[0].dismiss();
-            });
-            LinearLayout.LayoutParams rp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(48));
-            rp.bottomMargin = dp(2);
-            list.addView(row, rp);
-        }
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), dp(4));
+        final int[] color = {s.color};
+        addColorChooser(box, color);
         ScrollView sv = new ScrollView(this);
-        sv.addView(list);
-        dlg[0] = new AlertDialog.Builder(this)
+        sv.addView(box);
+        new AlertDialog.Builder(this)
                 .setTitle("Colore di «" + s.name + "»")
                 .setView(sv)
+                .setPositiveButton("Fatto", (d, w) -> {
+                    s.color = color[0];
+                    store.saveSubjects(subjects);
+                    refreshSidebar();
+                    applyFilter();
+                })
                 .setNegativeButton("Annulla", null)
                 .show();
     }
@@ -1706,27 +1687,52 @@ public class MainActivity extends Activity {
         bar.addView(selAction("Duplica", "duplicate", Ui.INK, v -> withSelection(this::duplicateNotes)), selActionParams());
         bar.addView(selAction("Esporta PDF", "share", Ui.INK, v -> withSelection(this::exportNotes)), selActionParams());
         bar.addView(selAction("Elimina", "trash", Ui.DANGER, v -> withSelection(this::deleteNotes)), selActionParams());
-        if (!narrow) {
+        if (!selCompact()) {
             View cancel = textButton("Annulla", null, Ui.INK);
             cancel.setOnClickListener(v -> exitSelection());
             bar.addView(cancel, selActionParams());
         }
+        // se i pulsanti con il testo non ci stanno tutti, la barra passa alle sole icone
+        bar.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (selCompact() || bar.getChildCount() == 0) return;
+            View last = bar.getChildAt(bar.getChildCount() - 1);
+            if (last.getRight() > bar.getWidth() - bar.getPaddingRight() || selCount.getWidth() < dp(72)) {
+                selIconsOnly = true;
+                bar.post(this::rebuildSelectionBar);
+            }
+        });
         return bar;
     }
 
+    private boolean selIconsOnly;
+
+    private boolean selCompact() { return narrow || selIconsOnly; }
+
+    private void rebuildSelectionBar() {
+        if (selBar == null || !(selBar.getParent() instanceof ViewGroup)) return;
+        ViewGroup parent = (ViewGroup) selBar.getParent();
+        int idx = parent.indexOfChild(selBar);
+        ViewGroup.LayoutParams lp = selBar.getLayoutParams();
+        parent.removeView(selBar);
+        selBar = buildSelectionBar();
+        parent.addView(selBar, idx, lp);
+        updateSelectionUi();
+    }
+
     private LinearLayout.LayoutParams selActionParams() {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(narrow ? dp(40) : ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
-        lp.leftMargin = narrow ? dp(4) : dp(8);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(selCompact() ? dp(40) : ViewGroup.LayoutParams.WRAP_CONTENT, dp(40));
+        lp.leftMargin = selCompact() ? dp(4) : dp(8);
         return lp;
     }
 
     /** Azione della barra di selezione: pulsante con testo su schermi larghi, solo icona su quelli stretti. */
     private View selAction(String label, String icon, int color, View.OnClickListener l) {
         View v;
-        if (narrow) {
+        if (selCompact()) {
             IconButton b = new IconButton(this, icon);
             b.setIconColor(color);
             b.setContentDescription(label);
+            b.setTooltipText(label);
             v = b;
         } else {
             v = textButton(label, icon, color);
@@ -1962,8 +1968,7 @@ public class MainActivity extends Activity {
     private void createNote(int template, int paper, int sizeIndex) {
         if (sizeIndex < 0 || sizeIndex >= Page.SIZES.length) sizeIndex = 0;
         prefs.edit().putInt("new_template", template).putInt("new_paper", paper).putInt("new_size", sizeIndex).apply();
-        String title = "Nota " + titleDate.format(new Date());
-        Note n = store.create(title, currentSubjectId());
+        Note n = store.create(newNoteName(), currentSubjectId());
         n.template = template;
         n.paper = paper;
         n.sizeIndex = sizeIndex;

@@ -73,10 +73,10 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     private TextView titleView, pageIndicator, recLabel;
     private IconButton bUndo, bRedo;
     private final IconButton[] toolButtons = new IconButton[7];
-    private IconButton bShapes, bFav;
+    private IconButton bShapes;
     private LinearLayout swatchRow, widthRow;
     private FrameLayout stage;
-    private LinearLayout selectionBar;
+    private Flow selectionBar;
     private LinearLayout playerBar, zoomPanel;
     private ZoomPadView zoomPad;
     private SeekBar playerSeek;
@@ -228,6 +228,15 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         stage = new FrameLayout(this);
         canvas = new CanvasView(this);
         stage.addView(canvas, new FrameLayout.LayoutParams(-1, -1));
+        // strato trasparente sopra la tela: il tratto in corso compare subito sotto la punta
+        if (Settings.lowLatency(this)) {
+            android.view.SurfaceView inkLayer = new android.view.SurfaceView(this);
+            inkLayer.setZOrderOnTop(true);
+            inkLayer.getHolder().setFormat(android.graphics.PixelFormat.TRANSLUCENT);
+            inkLayer.setFocusable(false);
+            stage.addView(inkLayer, new FrameLayout.LayoutParams(-1, -1));
+            canvas.attachFrontBuffer(inkLayer);
+        }
 
         pageIndicator = Ui.text(this, "1 / 1", 13, Ui.MUTED);
         pageIndicator.setTypeface(Typeface.MONOSPACE);
@@ -257,8 +266,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         stage.addView(pageCol, pil);
 
 
-        selectionBar = new LinearLayout(this);
-        selectionBar.setOrientation(LinearLayout.HORIZONTAL);
+        // azioni della selezione: vanno a capo sugli schermi stretti, così si vedono tutte
+        selectionBar = new Flow(this);
         selectionBar.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(20)));
         selectionBar.setElevation(dp(8));
         selectionBar.setPadding(dp(4), dp(2), dp(4), dp(2));
@@ -271,10 +280,12 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         addSelAction("Stile", this::showRestyleMenu);
         addSelAction("Ordina", this::showArrangeMenu);
         addSelAction("Elimina", () -> canvas.deleteSelection());
-        stage.addView(selectionBar, new FrameLayout.LayoutParams(-2, dp(40)));
+        stage.addView(selectionBar, new FrameLayout.LayoutParams(-2, -2));
 
         // niente barra in alto: indietro, strumenti e azioni galleggiano sopra la pagina
         buildFloatingBars(stage);
+        canvas.frontHoles.add(pageCol);
+        canvas.frontHoles.add(selectionBar);
 
         LinearLayout.LayoutParams sl = new LinearLayout.LayoutParams(-1, 0, 1f);
         root.addView(stage, sl);
@@ -325,20 +336,33 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     // ----------------------------------------------------------------- barra superiore: solo strumenti e menu
 
     /** Fascia delle opzioni dello strumento, sotto la barra; si apre e si chiude toccando lo strumento attivo. */
-    private LinearLayout toolStrip, optionsPanel, optionsBar;
+    private Flow toolStrip;
+    private LinearLayout optionsPanel, optionsBar;
     private boolean optionsOpen;
     private int optionsPage = -1;
 
     private boolean narrowScreen() { return getResources().getConfiguration().screenWidthDp < 600; }
 
-    /** Larghezza massima per un LinearLayout (il pannello degli strumenti non deve coprire i pulsanti ai lati). */
+    /**
+     * Pannello degli strumenti largo quanto serve: lo decidono gli strumenti e la riga dei colori
+     * (i "sizers"), mai le opzioni, che si adattano. Al massimo maxW, per non coprire i pulsanti ai lati.
+     */
     private static class MaxWidthLayout extends LinearLayout {
         int maxW = Integer.MAX_VALUE;
+        final ArrayList<View> sizers = new ArrayList<>();
         MaxWidthLayout(android.content.Context c) { super(c); }
         @Override protected void onMeasure(int ws, int hs) {
             int mode = View.MeasureSpec.getMode(ws), size = View.MeasureSpec.getSize(ws);
-            if (mode == View.MeasureSpec.UNSPECIFIED || size > maxW) ws = View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST);
-            super.onMeasure(ws, hs);
+            int cap = mode == View.MeasureSpec.UNSPECIFIED ? maxW : Math.min(maxW, size);
+            int inner = Math.max(0, cap - getPaddingLeft() - getPaddingRight()), nat = 0;
+            for (View v : sizers) {
+                if (v.getVisibility() == GONE) continue;
+                v.measure(View.MeasureSpec.makeMeasureSpec(inner, View.MeasureSpec.AT_MOST),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                nat = Math.max(nat, v.getMeasuredWidth());
+            }
+            int w = nat == 0 ? cap : Math.min(cap, nat + getPaddingLeft() + getPaddingRight());
+            super.onMeasure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), hs);
         }
     }
 
@@ -427,12 +451,36 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         pw[0] = showMenu(anchor, box, 288);
     }
     private MaxWidthLayout toolCard;
+    private int quickH;
 
-    private void buildFloatingBars(FrameLayout stage) {
+    /**
+     * Posizione e larghezza massima del pannello degli strumenti per lo schermo attuale: su schermi
+     * larghi sta fra i pulsanti ai lati, su quelli stretti va sotto e prende tutta la larghezza.
+     * Si ricalcola a ogni rotazione o cambio di finestra.
+     */
+    private int layoutToolCard() {
         int W = getResources().getConfiguration().screenWidthDp;
         int gap = 12, sideW = 5 * 44 + 8 + 2;
-        // su schermi larghi tutto su una riga, altrimenti gli strumenti vanno sotto
         boolean oneRow = W - 2 * (sideW + 2 * gap) >= 520;
+        toolCard.maxW = oneRow ? dp(W - 2 * (sideW + 2 * gap)) : dp(W - 2 * gap);
+        int cardTop = oneRow ? gap : gap + 52 + 8;
+        FrameLayout.LayoutParams cp = (FrameLayout.LayoutParams) toolCard.getLayoutParams();
+        if (cp != null) {
+            cp.setMargins(dp(gap), dp(cardTop), dp(gap), 0);
+            toolCard.setLayoutParams(cp);
+        }
+        toolCard.requestLayout();
+        return cardTop;
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        if (toolCard != null) layoutToolCard();
+        if (canvas != null && canvas.hasSelection()) stage.post(this::positionSelectionBar);
+    }
+
+    private void buildFloatingBars(FrameLayout stage) {
+        int gap = 12;
 
         // a sinistra: indietro e, durante la registrazione, il tempo
         LinearLayout left = new LinearLayout(this);
@@ -460,6 +508,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         FrameLayout.LayoutParams ll = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START);
         ll.setMargins(dp(gap), dp(gap), 0, 0);
         stage.addView(left, ll);
+        canvas.frontHoles.add(left);
 
         // a destra: annulla, ripeti, condividi, altre funzioni, pagine
         LinearLayout right = floatingPill();
@@ -482,6 +531,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         FrameLayout.LayoutParams rp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.END);
         rp.setMargins(0, dp(gap), dp(gap), 0);
         stage.addView(right, rp);
+        canvas.frontHoles.add(right);
 
         // al centro: il pannello degli strumenti, con colori e spessori sotto e le opzioni che si aprono
         toolCard = new MaxWidthLayout(this);
@@ -490,44 +540,47 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         toolCard.setElevation(dp(8));
         toolCard.setClipToOutline(true);
         toolCard.setPadding(dp(6), 0, dp(6), 0);
-        toolCard.maxW = oneRow ? dp(W - 2 * (sideW + 2 * gap)) : dp(W - 2 * gap);
         toolStrip = buildToolStrip();
-        toolCard.addView(scrollRow(toolStrip), new LinearLayout.LayoutParams(-1, dp(52)));
+        toolCard.addView(toolStrip, new LinearLayout.LayoutParams(-1, -2));
+        toolCard.sizers.add(toolStrip);
         quickDivider = divider();
         toolCard.addView(quickDivider);
-        LinearLayout quick = new LinearLayout(this);
-        quick.setOrientation(LinearLayout.HORIZONTAL);
-        quick.setGravity(Gravity.CENTER);
+        // tipo di tratto, colori e spessori: vanno a capo anche loro se lo spazio non basta
+        Flow quick = new Flow(this);
+        quick.setPadding(0, dp(4), 0, dp(4));
         // tipo di tratto, colori e spessori sulla stessa riga
         styleBox = new LinearLayout(this);
         styleBox.setGravity(Gravity.CENTER);
-        quick.addView(styleBox);
+        quick.addView(styleBox, new ViewGroup.MarginLayoutParams(-2, dp(40)));
         swatchRow = new LinearLayout(this);
         swatchRow.setGravity(Gravity.CENTER);
-        quick.addView(swatchRow);
+        quick.addView(swatchRow, new ViewGroup.MarginLayoutParams(-2, dp(40)));
         quick.addView(dockSep());
         widthRow = new LinearLayout(this);
         widthRow.setGravity(Gravity.CENTER);
-        quick.addView(widthRow);
-        bFav = icon("star", this::showFavorites);
-        bFav.setContentDescription("Penne preferite");
-        quick.addView(bFav);
+        quick.addView(widthRow, new ViewGroup.MarginLayoutParams(-2, dp(40)));
         bMoreOpts = icon("settings", v -> setOptionsOpen(!optionsOpen));
         bMoreOpts.setContentDescription("Altre opzioni dello strumento");
         quick.addView(bMoreOpts);
-        quickRow = scrollRow(quick);
-        toolCard.addView(quickRow, new LinearLayout.LayoutParams(-1, dp(48)));
+        quickRow = quick;
+        toolCard.addView(quickRow, new LinearLayout.LayoutParams(-1, -2));
+        toolCard.sizers.add(quickRow);
         quickOpen = prefs.getBoolean("quickOpen", true);
         quickRow.setVisibility(quickOpen ? View.VISIBLE : View.GONE);
         quickDivider.setVisibility(quickOpen ? View.VISIBLE : View.GONE);
         toolCard.addView(buildOptionsPanel());
-        int cardTop = oneRow ? gap : gap + 52 + 8;
-        FrameLayout.LayoutParams cp = new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
-        cp.setMargins(dp(gap), dp(cardTop), dp(gap), 0);
-        stage.addView(toolCard, cp);
+        stage.addView(toolCard, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.CENTER_HORIZONTAL));
+        int cardTop = layoutToolCard();
+        canvas.frontHoles.add(toolCard);
 
-        // la prima pagina parte sotto il pannello (con le opzioni chiuse)
+        // la prima pagina parte sotto il pannello (con le opzioni chiuse): si ricalcola quando
+        // gli strumenti vanno a capo o tornano su una riga (rotazione, finestre affiancate)
         canvas.topInset = dp(cardTop + 52 + 1 + 48 - 10);
+        quickH = dp(48);
+        toolCard.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (quickRow.getVisibility() == View.VISIBLE && quickRow.getHeight() > 0) quickH = quickRow.getHeight();
+            canvas.setTopInset(toolCard.getTop() + toolStrip.getHeight() + 1 + quickH - dp(10));
+        });
     }
 
     private HorizontalScrollView scrollRow(View content) {
@@ -544,6 +597,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             if (s.isEmpty()) return;
             note.title = s;
             markDirty();
+            canvas.invalidate();
         });
     }
 
@@ -570,10 +624,10 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         return sep;
     }
 
-    private LinearLayout buildToolStrip() {
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setGravity(Gravity.CENTER);
+    /** Strumenti: vanno a capo da soli se lo schermo è stretto, così si vedono tutti. */
+    private Flow buildToolStrip() {
+        Flow bar = new Flow(this);
+        bar.setPadding(0, dp(4), 0, dp(4));
 
         String[] names = {"pen", "highlighter", "eraser", "lasso", "text"};
         String[] labels = {"Penna", "Evidenziatore", "Gomma", "Lazo", "Testo"};
@@ -757,7 +811,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         t.setPadding(dp(12), 0, dp(12), 0);
         t.setForeground(menuRipple());
         t.setOnClickListener(v -> r.run());
-        selectionBar.addView(t, new LinearLayout.LayoutParams(-2, -1));
+        selectionBar.addView(t, new ViewGroup.MarginLayoutParams(-2, dp(36)));
     }
 
     // ======================================================================= strumenti
@@ -765,6 +819,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     private int prevTool = CanvasView.TOOL_PEN;
 
     @Override public void onEraserDone() { selectTool(prevTool); }
+
+    @Override public void onTitleTap() { renameNote(); }
 
     private void selectTool(int t) {
         if (canvas.tool != t && canvas.tool != CanvasView.TOOL_ERASER) prevTool = canvas.tool;
@@ -1014,15 +1070,10 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     private void showPalette(View anchor, ColorCb cb) {
         LinearLayout box = vbox();
         box.addView(heading("Colori"));
-        GridLayout g = new GridLayout(this);
-        g.setColumnCount(6);
         final PopupWindow[] pw = new PopupWindow[1];
-        for (int c : PALETTE) {
-            View v = swatch(c, c == currentColor(), x -> { cb.pick(c); if (pw[0] != null) pw[0].dismiss(); }, null);
-            v.setLayoutParams(new GridLayout.LayoutParams(new ViewGroup.LayoutParams(dp(44), dp(42))));
-            g.addView(v);
-        }
-        box.addView(g);
+        // tavolozza completa, come per le cartelle
+        ColorGrid g = new ColorGrid(this, currentColor(), c -> { cb.pick(c); if (pw[0] != null) pw[0].dismiss(); });
+        box.addView(g, new LinearLayout.LayoutParams(Math.min(dp(320), getResources().getDisplayMetrics().widthPixels - dp(48)), -2));
         // colore personalizzato: tonalità + luminosità
         box.addView(heading("Personalizzato"));
         final float[] hsv = new float[3];
@@ -1333,75 +1384,6 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         }
     }
 
-    // ----------------------------------------------------------------- preferiti
-
-    private void showFavorites(View anchor) {
-        LinearLayout box = vbox();
-        box.addView(heading("Penne preferite"));
-        final PopupWindow[] pw = new PopupWindow[1];
-        JSONArray favs = loadFavs();
-        for (int i = 0; i < favs.length(); i++) {
-            JSONObject f = favs.optJSONObject(i);
-            if (f == null) continue;
-            final int idx = i;
-            int tool = f.optInt("tool"), color = f.optInt("color"), style = f.optInt("style");
-            float w = (float) f.optDouble("width", 3);
-            String label = (tool == CanvasView.TOOL_HIGHLIGHTER ? "Evidenziatore" : Stroke.STYLE_NAMES[Math.min(style, Stroke.STYLE_NAMES.length - 1)])
-                    + String.format(Locale.ITALY, " · %.1f", w);
-            LinearLayout row = new LinearLayout(this);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.addView(swatch(color, false, null, null));
-            TextView t = Ui.text(this, label, 15, Ui.INK);
-            t.setPadding(dp(8), dp(10), dp(24), dp(10));
-            row.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
-            row.setOnClickListener(v -> {
-                if (tool == CanvasView.TOOL_HIGHLIGHTER) { canvas.hlColor = color; canvas.hlWidth = w; }
-                else { canvas.penColor = color; canvas.penWidth = w; canvas.penStyle = style; }
-                selectTool(tool);
-                if (pw[0] != null) pw[0].dismiss();
-            });
-            IconButton del = icon("trash", v -> {
-                JSONArray a = loadFavs();
-                a.remove(idx);
-                prefs.edit().putString("favs", a.toString()).apply();
-                if (pw[0] != null) pw[0].dismiss();
-            });
-            row.addView(del);
-            box.addView(row);
-        }
-        if (favs.length() == 0) {
-            TextView e = Ui.text(this, "Salva qui le combinazioni di penna, colore e spessore che usi di più", 13, Ui.MUTED);
-            e.setMaxWidth(dp(280));
-            box.addView(e);
-        }
-        box.addView(chip("+ Salva lo strumento attuale", true, v -> {
-            if (canvas.tool != CanvasView.TOOL_PEN && canvas.tool != CanvasView.TOOL_HIGHLIGHTER) {
-                Ui.toast(this, "Seleziona una penna o l'evidenziatore");
-                return;
-            }
-            try {
-                JSONObject o = new JSONObject();
-                boolean hl = canvas.tool == CanvasView.TOOL_HIGHLIGHTER;
-                o.put("tool", canvas.tool);
-                o.put("color", hl ? canvas.hlColor : canvas.penColor);
-                o.put("width", hl ? canvas.hlWidth : canvas.penWidth);
-                o.put("style", hl ? 0 : canvas.penStyle);
-                JSONArray a = loadFavs();
-                a.put(o);
-                prefs.edit().putString("favs", a.toString()).apply();
-                Ui.toast(this, "Aggiunto ai preferiti");
-            } catch (Exception ignored) { }
-            if (pw[0] != null) pw[0].dismiss();
-        }));
-        ScrollView sv = new ScrollView(this);
-        sv.addView(box);
-        pw[0] = popup(anchor, sv);
-    }
-
-    private JSONArray loadFavs() {
-        try { return new JSONArray(prefs.getString("favs", "[]")); } catch (Exception e) { return new JSONArray(); }
-    }
-
     // ----------------------------------------------------------------- selezione
 
     private void convertSelectionToText() {
@@ -1449,9 +1431,12 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     private void positionSelectionBar() {
         if (!canvas.hasSelection()) { selectionBar.setVisibility(View.GONE); return; }
         selectionBar.setVisibility(View.VISIBLE);
-        selectionBar.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        int maxW = Math.max(dp(120), stage.getWidth() - dp(16));
+        selectionBar.measure(View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED);
+        ViewGroup.LayoutParams slp = selectionBar.getLayoutParams();
+        if (slp.width != selectionBar.getMeasuredWidth()) { slp.width = selectionBar.getMeasuredWidth(); selectionBar.setLayoutParams(slp); }
         RectF r = canvas.selectionScreenRect();
-        float w = selectionBar.getMeasuredWidth(), h = dp(40);
+        float w = selectionBar.getMeasuredWidth(), h = selectionBar.getMeasuredHeight();
         float x = Math.max(dp(8), Math.min(stage.getWidth() - w - dp(8), r.centerX() - w / 2));
         float y = r.top - h - dp(36);
         if (y < dp(8)) y = Math.min(stage.getHeight() - h - dp(8), r.bottom + dp(14));
