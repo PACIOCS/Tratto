@@ -1,0 +1,110 @@
+# Changelog
+
+## 0.5
+
+#### Novità
+- **Barra di formattazione del testo** sopra la tastiera: font, grandezza in punti, colore, grassetto, corsivo, sottolineato, barrato, evidenziatore, lista di controllo, elenco puntato e numerato, rientro, allineamento e "Fatto". Niente più riquadro intorno al testo, solo il cursore.
+- Le liste continuano da sole andando a capo; Invio su una voce vuota chiude la lista. Le caselle della lista di controllo si spuntano con lo strumento Testo.
+- Il foglio scorre da solo se la riga che stai scrivendo finisce sotto la tastiera.
+
+#### Correzioni
+- **Modelli nel PDF della lavagna:** la zona scritta viene esportata larga come un A4, righe di almeno 1 punto, quadretti e puntini mai più fitti di 4 punti.
+- **Testo allineato alle righe:** funziona anche su quadretti, puntini, millimetrata, carta ingegneristica e lavagna; con caratteri grandi ogni riga di testo occupa più righe del foglio invece di sovrapporsi.
+
+#### Prestazioni
+- Salvataggio preparato in memoria e scritto in background: niente più scatti sulle note lunghe.
+- L'inversione dei colori in modalità scura lavora solo sulla parte visibile della pagina.
+- Annulla conta anche i cambi di larghezza e posizione delle caselle di testo.
+
+
+
+## 0.4
+
+#### Novità
+- **Apertura rapida** (Impostazioni › Pagine), spenta di base: se attiva, le nuove note si aprono subito con il modello predefinito; altrimenti si apre la scelta del modello con il predefinito già selezionato.
+- **Lavagna davvero infinita:** si allarga in tutte le direzioni quando ti avvicini a un bordo, senza far saltare la vista né annulla/ripeti.
+
+#### Correzioni
+- **Colori in modalità scura:** i pallini, la tavolozza, il testo in scrittura e il cursore della penna mostrano il colore che vedi davvero sul foglio (il nero si vede bianco e scrive bianco).
+- **Esportazione PDF:** il modello ora compare anche nella lavagna; sui quaderni le righe del modello sono più marcate.
+- **Condividi pagina come immagine** sulla lavagna esporta solo la zona scritta con il modello sotto.
+- Miniatura della lavagna limitata alla zona scritta.
+
+
+
+## 0.3
+
+#### Novità
+- **Modalità scura con inversione dei colori:** fogli, inchiostro e lavagna si invertono mantenendo le tinte (il rosso resta rosso). I fogli già scuri non cambiano. Si può disattivare.
+- **Indicatore di zoom** sopra il numero di pagina; toccandolo si torna alla pagina intera. Vicino al 100% lo zoom si blocca con una piccola vibrazione e serve un pizzico più deciso per uscirne.
+- **Righello:** si sposta con un dito e si ruota con due, si aggancia ogni 45°, mostra centimetri, millimetri e angolo in scala con lo zoom. Scrivendo vicino al bordo, il tratto lo segue.
+- **Barra strumenti** con 8 posizioni fisse di aggancio, mostrate mentre la trascini.
+- **Testo sulle righe:** sui fogli a righe il testo da tastiera si allinea alle righe.
+- **Casella di testo ridimensionabile** con la maniglia sul bordo destro, anche dal lazo.
+- **Modello predefinito** nelle Impostazioni › Pagine (modello, carta e formato).
+- **Scorciatoie sul foglio vuoto:** finché la nota è vuota compare in basso una riga con Lavagna, Righe, Quadretti, Punti, Importa, Scansiona e Modelli.
+
+#### Correzioni
+- **Laser:** ogni tratto è separato e svanisce per conto suo.
+
+#### Attenzione
+- Le note salvate con la 0.3 non si aprono più con la 0.2.
+
+
+
+## 0.2
+
+#### Novità
+- **Barra strumenti spostabile:** si trascina dalla maniglia e si aggancia in alto, in basso o ai lati (diventa verticale), oppure resta libera. Toccando la maniglia si chiude in un solo pulsante. La posizione viene ricordata.
+- **Lavagna infinita:** tela senza pagine che si allarga mentre scrivi, con zoom molto ampio.
+- **Modelli:** da 20 a 56, in 9 categorie (Base, Righe, Quadretti e puntini, Scuola, Lavagna, Organizzazione, Studio, Musica, Creatività). Tra i nuovi: 13 lavagne da gesso con cornice in legno, planner giornaliero, settimanale e mensile, verbale riunione, habit tracker, budget, storyboard, fumetti, flashcard, tablatura, esagonale, assi cartesiani, orario scolastico.
+- **Modalità scura:** segue il sistema, oppure si sceglie chiaro o scuro.
+- **Impostazioni** complete: aspetto, penna (palm rejection, uso del dito, pressione e curva di risposta, stabilizzazione del tratto, tasto della penna), forme, gesti, pagine, audio, riconoscimento della scrittura.
+- **Cartelle:** divisori richiudibili che raggruppano le materie, materie riordinabili, trascinamento delle note sulle materie, selezione multipla per spostare, duplicare, esportare o eliminare.
+- **Scrittura in testo:** selezione col lazo e "In testo".
+- **Ricerca** anche nelle parole scritte a mano.
+- **Scansione documenti** dalla fotocamera, come nuova nota o come pagine dentro una nota.
+- **Scorrimento orizzontale** delle pagine.
+- **Due note affiancate.**
+- **Backup e ripristino** di tutte le note in un file ZIP.
+- Finestra di zoom con altezza regolabile.
+
+#### Correzioni
+- **Forme precise:** rettangoli, cerchi e triangoli diventano perfetti e le linee si raddrizzano; continuando a trascinare dopo lo scatto si ridimensiona la forma.
+- **Puntatore laser:** il bagliore non si vedeva su alcuni tablet; rifatto, con icona nuova.
+- La palm rejection ignora anche la mano mentre la penna è sospesa sopra lo schermo.
+
+#### Note
+- Riconoscimento della scrittura e scansione richiedono i servizi Google Play.
+
+
+
+## 0.1
+
+Prima versione di Tratto, app di appunti a mano per tablet con penna.
+
+#### Penna e palm rejection
+- Quando il tablet rileva la penna, il dito serve solo a scorrere e zoomare.
+- Il polso appoggiato viene ignorato mentre scrivi, con la penna sospesa, nel mezzo secondo dopo averla alzata e quando il contatto è largo come un palmo.
+- Sensibilità alla pressione; il tasto laterale della penna fa da gomma al volo.
+- Modalità automatica, "disegna anche col dito" o "solo penna".
+
+#### Strumenti di scrittura
+- **Penne:** 10 tipi (biro, stilografica, pennello, pennarello, matita, gesso, arcobaleno, galassia, glitter, neon), 5 colori rapidi, tavolozza completa con colore personalizzato, 3 spessori regolabili, penne preferite.
+- **Evidenziatore** sotto l'inchiostro, con linea dritta automatica.
+- **Gomme:** parziale, tratto intero o solo evidenziatore, con dimensione regolabile.
+- **Forme:** tenendo ferma la penna a fine tratto si ottengono linea, freccia, rettangolo, triangolo, cerchio, ellisse o poligono; c'è anche la modalità automatica.
+- **Lazo** libero o rettangolare: sposta, ridimensiona, ruota, taglia, copia, incolla, duplica, cambia colore o stile, porta in primo piano o sullo sfondo, elimina.
+- **Testo:** caselle con 5 font, grassetto, corsivo, sottolineato e dimensione.
+- Immagini, puntatore laser, finestra di zoom per scrivere ingrandito, annulla/ripeti anche con tocco a due o tre dita.
+
+#### Carta
+- 20 modelli: righe di varie misure, quadretti da 4, 5 e 10 mm, puntini, millimetrata, isometrica, Cornell, quaderni di 1ª, 2ª e 3ª-5ª, pentagramma, calligrafia, lista di cose da fare, planner settimanale.
+- 12 colori di carta, tra cui lavagna verde, nera e bordeaux (la penna passa da sola al gesso bianco).
+- 5 formati di pagina.
+
+#### Note e libreria
+- Materie nella colonna a sinistra, note a griglia con anteprima.
+- Registrazione audio sincronizzata con la scrittura, gestione delle pagine, importazione ed esportazione PDF.
+
+
