@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.2
+
+#### Modifiche
+- **Pagine attaccate:** nelle note le pagine stanno una sotto l'altra senza spazio, separate da una linea blu più spessa. Scrivendo si passa da una pagina all'altra senza alzare la penna: il tratto continua sulla pagina successiva (anche con evidenziatore e gomma).
+
 ## 0.9.1
 
 #### Correzioni

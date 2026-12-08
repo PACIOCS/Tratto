@@ -436,6 +436,27 @@ public class CanvasView extends View {
 
     // ================================================================ layout pagine
 
+    /** Pagine una sotto l'altra attaccate (si scrive di continuo dall'una all'altra); la lavagna non ne ha. */
+    private float vGap() { return note != null && note.whiteboard ? GAP : 0; }
+
+    private final Paint pPageJoin = new Paint();
+
+    /** Linea blu più spessa dove una pagina finisce e comincia la successiva. */
+    private void drawPageJoins(Canvas canvas) {
+        if (note.whiteboard || horizontalLayout()) return;
+        int W = getWidth(), H = getHeight();
+        pPageJoin.setColor(Ui.ACCENT);
+        float th = Math.max(2f, 2.5f * density);
+        for (int i = 1; i < note.pages.size(); i++) {
+            float y = ty + pageTop[i] * scale;
+            if (y < -th || y > H + th) continue;
+            Page p = note.pages.get(i), q = note.pages.get(i - 1);
+            float l = tx + Math.min(pageLeft[i], pageLeft[i - 1]) * scale;
+            float r = tx + Math.max(pageLeft[i] + p.w, pageLeft[i - 1] + q.w) * scale;
+            canvas.drawRect(Math.max(0, l), y - th / 2f, Math.min(W, r), y + th / 2f, pPageJoin);
+        }
+    }
+
     public void layoutPages() {
         if (note == null) return;
         int n = note.pages.size();
@@ -454,10 +475,10 @@ public class CanvasView extends View {
             float y = 0, maxW = 0;
             for (int i = 0; i < n; i++) {
                 pageTop[i] = y;
-                y += note.pages.get(i).h + GAP;
+                y += note.pages.get(i).h + vGap();
                 maxW = Math.max(maxW, note.pages.get(i).w);
             }
-            totalH = Math.max(0, y - GAP);
+            totalH = Math.max(0, y - vGap());
             totalW = maxW;
         }
         clamp();
@@ -728,6 +749,7 @@ public class CanvasView extends View {
             if (layer >= 0) canvas.restoreToCount(layer);
             canvas.restore();
         }
+        drawPageJoins(canvas);
         drawOverlay(canvas);
     }
 
@@ -1244,7 +1266,39 @@ public class CanvasView extends View {
             sx = sp[0]; sy = sp[1];
             handler.removeCallbacks(holdRunnable);
         }
+        if (inkPage >= 0 && note != null && !note.whiteboard && !horizontalLayout() && rulerSnap == 0 && !shapeLocked
+                && (inkTool == TOOL_PEN || inkTool == TOOL_HIGHLIGHTER || inkTool == TOOL_ERASER)) {
+            float dy = docY(sy);
+            int np = pageAtDocY(dy);
+            if (np != inkPage && dy >= pageTop[np] && dy <= pageTop[np] + note.pages.get(np).h) {
+                crossPage(np, docX(sx), dy, p);
+                return;
+            }
+        }
         inkMove(docX(sx) - pageLeft[inkPage], docY(sy) - pageTop[inkPage], p);
+    }
+
+    /** Il tratto supera il bordo: si chiude sul bordo di questa pagina e continua sulla successiva. */
+    private boolean crossing;
+
+    private void crossPage(int np, float dx, float dy, float p) {
+        int op = inkPage, t = inkTool;
+        float upx = unitsPerPx;
+        boolean down = np > op;
+        Page o = note.pages.get(op);
+        if (live != null && live.n > 0) {
+            // punto sul bordo, sulla retta tra l'ultimo punto e quello nuovo
+            float lx = live.xs[live.n - 1], ly = live.ys[live.n - 1];
+            float ny = dy - pageTop[op], nxo = dx - pageLeft[op];
+            float edge = down ? o.h : 0;
+            float k = Math.abs(ny - ly) < 1e-3f ? 1f : Math.max(0f, Math.min(1f, (edge - ly) / (ny - ly)));
+            live.add(lx + (nxo - lx) * k, edge, p);
+        }
+        crossing = true;
+        try { inkEnd(); } finally { crossing = false; }
+        Page n = note.pages.get(np);
+        inkBegin(np, dx - pageLeft[np], down ? 0 : n.h, p, t, upx);
+        inkMove(dx - pageLeft[np], dy - pageTop[np], p);
     }
 
     private void finishPointerInput(MotionEvent e) {
@@ -1482,7 +1536,7 @@ public class CanvasView extends View {
                 if (live == null) break;
                 Stroke s = live;
                 live = null;
-                if (!shapeLocked && inkTool == TOOL_PEN && shapeAuto && s.n > 4) {
+                if (!shapeLocked && !crossing && inkTool == TOOL_PEN && shapeAuto && s.n > 4) {
                     float[] shape = ShapeRecognizer.recognize(s);
                     if (shape != null) ShapeRecognizer.apply(s, shape);
                 }
@@ -1501,7 +1555,7 @@ public class CanvasView extends View {
                     changed();
                 }
                 eraseSnapshot = null;
-                if (eraserReturns && inkFromToolbar && tool == TOOL_ERASER && host != null) host.onEraserDone();
+                if (!crossing && eraserReturns && inkFromToolbar && tool == TOOL_ERASER && host != null) host.onEraserDone();
                 break;
             }
             case TOOL_LASSO:
