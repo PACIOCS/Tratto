@@ -1,0 +1,104 @@
+package dev.paciocs.tratto;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+
+/**
+ * «Novità»: alla prima apertura dopo un aggiornamento mostra il changelog delle versioni nuove
+ * (preso dal CHANGELOG.md incluso nell'app). Si può riaprire dalle impostazioni.
+ */
+public final class WhatsNew {
+    private WhatsNew() {}
+
+    private static SharedPreferences prefs(Activity a) { return a.getSharedPreferences("app", Activity.MODE_PRIVATE); }
+
+    /** Da chiamare all'avvio della libreria. */
+    public static void maybeShow(Activity a) {
+        try {
+            PackageInfo pi = a.getPackageManager().getPackageInfo(a.getPackageName(), 0);
+            long code = pi.getLongVersionCode();
+            String name = pi.versionName == null ? "" : pi.versionName;
+            SharedPreferences p = prefs(a);
+            long seen = p.getLong("seenVersionCode", -1);
+            String seenName = p.getString("seenVersionName", "");
+            if (seen == code) return;
+            p.edit().putLong("seenVersionCode", code).putString("seenVersionName", name).apply();
+            // prima installazione: niente novità da raccontare
+            if (seen < 0 && pi.firstInstallTime == pi.lastUpdateTime) return;
+            String md = sections(a, name, seenName);
+            if (md.isEmpty()) return;
+            show(a, "Novità di Tratto " + name, md);
+        } catch (Exception e) {
+            e.printStackTrace();
+        }
+    }
+
+    /** Tutto il changelog (dalle impostazioni). */
+    public static void showAll(Activity a) {
+        String md = sections(a, null, null);
+        if (md.isEmpty()) { Ui.toast(a, "Changelog non disponibile"); return; }
+        show(a, "Note della patch", md);
+    }
+
+    /**
+     * Sezioni "## versione": tutte (from null), oppure dalla versione attuale fino a quella già vista (esclusa).
+     * Se la versione vista non è nel changelog si mostra solo quella attuale.
+     */
+    private static String sections(Activity a, String from, String until) {
+        ArrayList<String> versions = new ArrayList<>();
+        ArrayList<StringBuilder> bodies = new ArrayList<>();
+        try (BufferedReader br = new BufferedReader(new InputStreamReader(a.getAssets().open("CHANGELOG.md"), StandardCharsets.UTF_8))) {
+            String l;
+            while ((l = br.readLine()) != null) {
+                if (l.startsWith("## ")) { versions.add(l.substring(3).trim()); bodies.add(new StringBuilder()); continue; }
+                if (bodies.isEmpty()) continue;
+                // i sottotitoli "#### Modifiche" diventano titoletti
+                if (l.startsWith("#### ")) l = "### " + l.substring(5);
+                bodies.get(bodies.size() - 1).append(l).append('\n');
+            }
+        } catch (Exception e) {
+            return "";
+        }
+        int start = 0, end = versions.size();
+        if (from != null) {
+            start = versions.indexOf(from);
+            if (start < 0) return ""; // nessuna sezione per questa versione: niente finestra
+            int stop = until == null || until.isEmpty() ? -1 : versions.indexOf(until);
+            end = stop > start ? stop : start + 1;
+        }
+        StringBuilder out = new StringBuilder();
+        boolean single = end - start == 1 && from != null;
+        for (int i = start; i < end; i++) {
+            if (!single) out.append("# ").append(versions.get(i)).append('\n');
+            out.append(bodies.get(i).toString().trim()).append("\n\n");
+        }
+        return out.toString().trim();
+    }
+
+    private static void show(Activity a, String title, String md) {
+        float d = a.getResources().getDisplayMetrics().density;
+        TextView t = new TextView(a);
+        t.setText(Markdown.render(md, Ui.INK, Ui.MUTED, Ui.dark ? 0xFF2A2A2F : 0xFFF0F0F3, d));
+        t.setTextSize(15);
+        t.setLineSpacing(0, 1.15f);
+        t.setTextColor(Ui.INK);
+        int pad = (int) (24 * d);
+        t.setPadding(pad, (int) (8 * d), pad, (int) (8 * d));
+        ScrollView sv = new ScrollView(a);
+        sv.addView(t);
+        new AlertDialog.Builder(a)
+                .setTitle(title)
+                .setView(sv)
+                .setPositiveButton("Ho capito", null)
+                .show();
+    }
+}

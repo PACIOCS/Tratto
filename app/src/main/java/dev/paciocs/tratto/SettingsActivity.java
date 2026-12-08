@@ -117,6 +117,12 @@ public class SettingsActivity extends Activity {
     private void buildSections() {
         final Context c = this;
 
+        // per primo: rivedere le note di ogni versione (la finestra all'avvio compare una volta sola)
+        Row news = new Row("Note della patch", "Cosa è cambiato in ogni versione di Tratto");
+        news.setValue(versionName());
+        news.setOnClickListener(v -> WhatsNew.showAll(this));
+        addRow(news);
+
         section("Aspetto");
         choice("Tema", null, THEMES, () -> Ui.themePref(c), v -> {
             if (v == Ui.themePref(c)) return;
@@ -222,6 +228,7 @@ public class SettingsActivity extends Activity {
         version.setClickable(false);
         version.setForeground(null);
         addRow(version);
+
 
         section("Crediti");
         Row author = new Row("Ideata e sviluppata da", "App gratuita e open source");

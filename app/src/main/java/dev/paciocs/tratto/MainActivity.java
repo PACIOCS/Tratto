@@ -167,6 +167,8 @@ public class MainActivity extends Activity {
         if (Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_HIDDEN);
         buildUi();
+        // dopo un aggiornamento: le novità di questa versione
+        if (savedInstanceState == null) main.post(() -> { if (!isFinishing()) WhatsNew.maybeShow(this); });
     }
 
     private int themeAtCreate = -1;

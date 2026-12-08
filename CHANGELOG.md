@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.4
+
+#### Modifiche
+- **Note della patch:** alla prima apertura dopo un aggiornamento compare il changelog della nuova versione (e di quelle saltate, se hai aggiornato da una versione più vecchia). Una volta chiuso non ricompare; lo si rivede quando si vuole da Impostazioni › Note della patch, la prima voce.
+
 ## 0.9.3
 
 #### Modifiche
