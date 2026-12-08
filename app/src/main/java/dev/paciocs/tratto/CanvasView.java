@@ -1,0 +1,2045 @@
+package dev.paciocs.tratto;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BlurMaskFilter;
+import android.graphics.Canvas;
+import android.graphics.DashPathEffect;
+import android.graphics.Matrix;
+import android.graphics.Paint;
+import android.graphics.Path;
+import android.graphics.PointF;
+import android.graphics.RecordingCanvas;
+import android.graphics.Rect;
+import android.graphics.RectF;
+import android.graphics.Region;
+import android.graphics.RenderNode;
+import android.graphics.pdf.PdfRenderer;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.SystemClock;
+import android.util.LruCache;
+import android.view.MotionEvent;
+import android.view.VelocityTracker;
+import android.view.View;
+import android.widget.OverScroller;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.HashSet;
+import java.util.List;
+import java.util.WeakHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Tela dell'editor: pagine impilate in verticale, zoom e scorrimento, input da penna con pressione,
+ * palm rejection, gomma, lazo, testo, laser, forme. Coordinate "documento": larghezza pagina 1000.
+ */
+public class CanvasView extends View {
+
+    public static final int TOOL_PEN = 0, TOOL_HIGHLIGHTER = 1, TOOL_ERASER = 2, TOOL_LASSO = 3,
+            TOOL_TEXT = 4, TOOL_LASER = 5;
+    public static final int ERASE_PARTIAL = 0, ERASE_STROKE = 1, ERASE_HIGHLIGHTER = 2;
+    public static final int FINGER_AUTO = 0, FINGER_DRAW = 1, FINGER_NAVIGATE = 2;
+
+    public interface Host {
+        void onContentChanged();
+        void onHistoryChanged();
+        void onSelectionChanged(boolean has);
+        void onTransformChanged();
+        void onPageChanged(int current, int total);
+        void onEditText(int pageIdx, TextItem item, boolean isNew);
+        void onSeek(int recId, int timeMs);
+        /** Registrazione in corso: id, altrimenti -1. */
+        int recordingId();
+        int recordingTimeMs();
+        void onZoomBoxMoved();
+        /** Un tratto di gomma è finito (per "torna alla penna dopo aver cancellato"). */
+        void onEraserDone();
+    }
+
+    // ------------------------------------------------------------ stato documento
+    private Note note;
+    private Host host;
+    private PdfRenderer pdf;
+    public final History history = new History();
+
+    private static final float GAP = 28f;
+    private float[] pageTop = new float[0], pageLeft = new float[0];
+    private float totalH = 0, totalW = Page.WIDTH;
+
+    // ------------------------------------------------------------ trasformazione
+    private float scale = 1f, tx = 0, ty = 0, fitScale = 1f;
+    private boolean laidOut = false;
+    private final OverScroller scroller;
+    private VelocityTracker velocity;
+
+    // ------------------------------------------------------------ impostazioni strumenti
+    public int tool = TOOL_PEN;
+    public int penColor = 0xFF1B1B1F, penStyle = Stroke.BALLPOINT;
+    public float penWidth = 3.2f;
+    public int hlColor = 0xFFFFD54F;
+    public float hlWidth = 22f;
+    public boolean hlStraight = false;
+    public int eraserMode = ERASE_PARTIAL;
+    public float eraserSizeDp = 18f;
+    public boolean lassoRect = false;
+    public boolean shapeAuto = false;
+    public boolean pressureOn = true;
+    public int fingerMode = FINGER_AUTO;
+    public boolean stylusSeen = false;
+    public int laserColor = 0xFFFF3B30;
+    public int textSizeUnits = 28, textStyle = 0;
+
+    // impostazioni (vedi Settings)
+    public boolean palmRejection = true, gestureUndo = true, haptics = true, hoverCursor = true, autoAddPages = true;
+    public int pressureCurve = 1, smoothing = 30, stylusButtonAction = 0, shapeHoldMs = 600;
+    public boolean eraserReturns = false;
+    private float smX, smY;
+
+    /** Modalità scura delle pagine: inverte la luminosità mantenendo le tinte. */
+    public boolean invertPages = false;
+    public final Paint invertPaint = new Paint();
+    {
+        android.graphics.ColorMatrix inv = new android.graphics.ColorMatrix(new float[]{
+                -1, 0, 0, 0, 255, 0, -1, 0, 0, 255, 0, 0, -1, 0, 255, 0, 0, 0, 1, 0});
+        android.graphics.ColorMatrix hue = new android.graphics.ColorMatrix(new float[]{
+                -0.574f, 1.43f, 0.144f, 0, 0, 0.426f, 0.43f, 0.144f, 0, 0, 0.426f, 1.43f, -0.856f, 0, 0, 0, 0, 0, 1, 0});
+        android.graphics.ColorMatrix soft = new android.graphics.ColorMatrix(new float[]{
+                0.86f, 0, 0, 0, 30, 0, 0.86f, 0, 0, 30, 0, 0, 0.86f, 0, 32, 0, 0, 0, 1, 0});
+        inv.postConcat(hue);
+        inv.postConcat(soft);
+        invertPaint.setColorFilter(new android.graphics.ColorMatrixColorFilter(inv));
+    }
+
+    public boolean inverted(Page p) { return invertPages && !p.isDark(); }
+
+    /** Righe del foglio su cui allineare il testo, oppure null. */
+    public float[] textGrid(Page p) {
+        return p.pdfIndex < 0 ? Templates.lineGrid(p.template, p.h, note != null && note.whiteboard) : null;
+    }
+
+    public void panBy(float dx, float dy) { tx += dx; ty += dy; transformChanged(); }
+
+    /** Tocco sul quadratino di una lista di controllo: lo spunta o lo toglie. */
+    private boolean toggleCheckbox(Page p, TextItem t, float px, float py) {
+        android.text.StaticLayout l = t.layout();
+        int line = l.getLineForVertical((int) (py - t.y));
+        int start = l.getLineStart(line);
+        String s = t.text;
+        int i = start;
+        while (i < s.length() && s.charAt(i) == ' ') i++;
+        if (i >= s.length() || (s.charAt(i) != '\u2610' && s.charAt(i) != '\u2611')) return false;
+        float cx = t.x + l.getPrimaryHorizontal(i);
+        if (px < cx - t.size * 0.4f || px > cx + t.size * 1.3f) return false;
+        TextItem before = (TextItem) t.copy();
+        char nc = s.charAt(i) == '\u2610' ? '\u2611' : '\u2610';
+        t.text = s.substring(0, i) + nc + s.substring(i + 1);
+        ArrayList<Item> its = new ArrayList<>(); its.add(t);
+        ArrayList<Item> bl = new ArrayList<>(); bl.add(before);
+        ArrayList<Item> al = new ArrayList<>(); al.add(t.copy());
+        history.push(new History.Modify(p, its, bl, al));
+        p.touch();
+        changed();
+        if (haptics) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+        invalidate();
+        return true;
+    }
+
+    /** Colore come appare davvero sulla pagina corrente (invertito in modalità scura). */
+    public int shownColor(int c) {
+        if (note == null || note.pages.isEmpty()) return c;
+        Page p = note.pages.get(Math.min(currentPage(), note.pages.size() - 1));
+        return inverted(p) ? (invertColor(c) & 0x00FFFFFF) | (c & 0xFF000000) : c;
+    }
+
+    /** Colore invertito come lo produce invertPaint (per lo sfondo della lavagna). */
+    public static int invertColor(int c) {
+        float r = 255 - ((c >> 16) & 255), g = 255 - ((c >> 8) & 255), b = 255 - (c & 255);
+        float r2 = -0.574f * r + 1.43f * g + 0.144f * b, g2 = 0.426f * r + 0.43f * g + 0.144f * b, b2 = 0.426f * r + 1.43f * g - 0.856f * b;
+        int R = (int) Math.max(0, Math.min(255, r2 * 0.86f + 30)), G = (int) Math.max(0, Math.min(255, g2 * 0.86f + 30)), B = (int) Math.max(0, Math.min(255, b2 * 0.86f + 32));
+        return 0xFF000000 | (R << 16) | (G << 8) | B;
+    }
+
+    public void applySettings(Context c) {
+        invertPages = Ui.dark && Settings.darkPages(c);
+        palmRejection = Settings.palmRejection(c);
+        fingerMode = Settings.fingerMode(c);
+        pressureOn = Settings.pressure(c);
+        pressureCurve = Settings.pressureCurve(c);
+        smoothing = Settings.smoothing(c);
+        stylusButtonAction = Settings.stylusButton(c);
+        eraserReturns = Settings.eraserReturns(c);
+        shapeAuto = Settings.shapeAuto(c);
+        shapeHoldMs = Settings.shapeHoldMs(c);
+        gestureUndo = Settings.gestureUndo(c);
+        haptics = Settings.haptics(c);
+        hoverCursor = Settings.hoverCursor(c);
+        autoAddPages = Settings.autoAddPages(c);
+        invalidate();
+    }
+
+    // ------------------------------------------------------------ input
+    private static final int S_NONE = 0, S_DRAW = 1, S_NAV = 2, S_SEL = 3, S_IGNORE = 4, S_TAP = 5, S_RULER = 6;
+    private int state = S_NONE;
+    private int drawPointerId = -1;
+    private boolean drawIsStylus;
+    private float downX, downY;
+    private long downTime;
+
+    // tratto in corso (input astratto in coordinate pagina)
+    private int inkPage = -1;
+    private int inkTool;
+    private Stroke live;
+    private float lastPX, lastPY, smoothP = 0.5f;
+    private float unitsPerPx = 1f;
+    private boolean shapeLocked = false;
+    private float[] shapePts;          // forma riconosciuta (punti chiave)
+    private float shapeLockX, shapeLockY;
+    private RectF shapeBounds;
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private float holdAnchorX, holdAnchorY;
+    private final Runnable holdRunnable = this::onHold;
+    private ArrayList<Item> eraseSnapshot;
+    private boolean inkFromToolbar = true;
+    private float lastEraseX, lastEraseY;
+    private boolean erasedSomething;
+    private final ArrayList<PointF> lassoPts = new ArrayList<>();
+    private float lassoX0, lassoY0;
+
+    // navigazione
+    private float navLastX, navLastY, pinchStartDist, pinchStartScale, pinchDocX, pinchDocY;
+    private int maxPointers;
+    private long multiDownTime;
+    private boolean multiMoved;
+
+    // selezione
+    private final ArrayList<Item> selection = new ArrayList<>();
+    private int selPage = -1;
+    private static final int SEL_MOVE = 0, SEL_SCALE = 1, SEL_ROTATE = 2;
+    private int selMode;
+    private ArrayList<Item> selBefore;
+    private RectF selStartBounds;
+    private float selDownPX, selDownPY;
+    private static ArrayList<Item> clipboard = new ArrayList<>();
+
+    // laser
+    private static class LaserStroke { final ArrayList<float[]> pts = new ArrayList<>(); long last; }
+    private final ArrayList<LaserStroke> laser = new ArrayList<>();
+    private long laserLast;
+
+    // palm rejection
+    private long lastStylusTime;
+
+    // righello (in coordinate schermo)
+    public boolean rulerOn = false;
+    private float rulerX, rulerY, rulerAngle;
+    private int rulerSnap = 0;
+    private float rStartX, rStartY, rStartAngle, rFingerAngle, rMidX, rMidY;
+    private boolean rulerRotating;
+    private final Paint pRuler = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pRulerText = new Paint(Paint.ANTI_ALIAS_FLAG);
+
+    public void setRuler(boolean on) {
+        rulerOn = on;
+        if (on && rulerX == 0 && rulerY == 0) { rulerX = getWidth() / 2f; rulerY = getHeight() / 2f; rulerAngle = 0; }
+        invalidate();
+    }
+
+    private float rulerHalf() { return 42 * density; }
+
+    /** Distanza con segno dal centro del righello lungo la sua normale. */
+    private float rulerNormal(float x, float y) {
+        double a = Math.toRadians(rulerAngle);
+        return (float) (-(x - rulerX) * Math.sin(a) + (y - rulerY) * Math.cos(a));
+    }
+
+    private boolean onRuler(float x, float y) { return rulerOn && Math.abs(rulerNormal(x, y)) <= rulerHalf(); }
+
+    /** Proietta un punto sul bordo del righello (lato rulerSnap). */
+    private float[] snapToRuler(float x, float y) {
+        double a = Math.toRadians(rulerAngle);
+        float dx = (float) Math.cos(a), dy = (float) Math.sin(a), nx = -dy, ny = dx;
+        float t = (x - rulerX) * dx + (y - rulerY) * dy;
+        float off = rulerSnap * (rulerHalf() + 1.5f * density);
+        return new float[]{rulerX + dx * t + nx * off, rulerY + dy * t + ny * off};
+    }
+
+    private void drawRuler(Canvas c) {
+        if (!rulerOn) return;
+        float half = rulerHalf(), L = (float) Math.hypot(getWidth(), getHeight());
+        c.save();
+        c.translate(rulerX, rulerY);
+        c.rotate(rulerAngle);
+        pRuler.setStyle(Paint.Style.FILL);
+        pRuler.setColor(Ui.dark ? 0xE62A2B30 : 0xE6F6F5F1);
+        c.drawRect(-L, -half, L, half, pRuler);
+        pRuler.setStyle(Paint.Style.STROKE);
+        pRuler.setStrokeWidth(1.2f * density);
+        pRuler.setColor(Ui.dark ? 0x66FFFFFF : 0x55000000);
+        c.drawLine(-L, -half, L, -half, pRuler);
+        c.drawLine(-L, half, L, half, pRuler);
+        // tacche in millimetri della pagina
+        float pxMm = Page.MM * scale;
+        int every = pxMm >= 5 * density ? 1 : pxMm * 5 >= 5 * density ? 5 : 10;
+        pRulerText.setColor(Ui.dark ? 0xCCFFFFFF : 0xCC000000);
+        pRulerText.setTextSize(10 * density);
+        pRulerText.setTextAlign(Paint.Align.CENTER);
+        int maxMm = (int) (L / pxMm) + 1;
+        for (int mm = -maxMm; mm <= maxMm; mm += every) {
+            float x = mm * pxMm;
+            float len = mm % 10 == 0 ? 14 * density : mm % 5 == 0 ? 9 * density : 5 * density;
+            c.drawLine(x, -half, x, -half + len, pRuler);
+            c.drawLine(x, half, x, half - len, pRuler);
+            if (mm % 10 == 0 && pxMm * 10 > 22 * density) c.drawText(String.valueOf(Math.abs(mm / 10)), x, -half + 26 * density, pRulerText);
+        }
+        // angolo al centro
+        String deg = Math.round(((rulerAngle % 360) + 360) % 360) + "°";
+        pRulerText.setTextSize(13 * density);
+        pRuler.setStyle(Paint.Style.FILL);
+        pRuler.setColor(Ui.ACCENT);
+        float tw = pRulerText.measureText(deg) + 16 * density;
+        c.drawRoundRect(new RectF(-tw / 2, 4 * density, tw / 2, 26 * density), 11 * density, 11 * density, pRuler);
+        pRulerText.setColor(Ui.dark ? 0xFF0E0E10 : 0xFFFFFFFF);
+        c.drawText(deg, 0, 20 * density, pRulerText);
+        c.restore();
+    }
+
+    // hover
+    private boolean hovering;
+    private float hoverX, hoverY;
+
+    // riproduzione audio
+    private Renderer.Playback playback;
+    public boolean playbackMode = false;
+
+    // finestra zoom
+    public boolean zoomBoxOn = false;
+    public int zoomPage = 0;
+    public final RectF zoomBox = new RectF(60, 120, 360, 220);
+
+    // ------------------------------------------------------------ cache
+    private static class PageCache {
+        RenderNode node;
+        int version = -1, faded = -1;
+        Bitmap pdfUsed;
+        boolean playbackOn;
+    }
+
+    private final WeakHashMap<Page, PageCache> caches = new WeakHashMap<>();
+    private final LruCache<Integer, Bitmap> pdfCache = new LruCache<Integer, Bitmap>(96 * 1024 * 1024) {
+        @Override protected int sizeOf(Integer k, Bitmap b) { return b.getByteCount(); }
+    };
+    private final LruCache<String, Bitmap> imgCache = new LruCache<String, Bitmap>(96 * 1024 * 1024) {
+        @Override protected int sizeOf(String k, Bitmap b) { return b.getByteCount(); }
+    };
+    private final HashSet<String> pending = new HashSet<>();
+    private final ExecutorService worker = Executors.newSingleThreadExecutor();
+
+    public final Renderer.Images images = file -> {
+        Bitmap b = imgCache.get(file);
+        if (b != null) return b;
+        if (note != null && pending.add("img:" + file)) {
+            final File f = note.file(file);
+            worker.execute(() -> {
+                Bitmap bm = PdfTools.loadImage(f, 2048);
+                post(() -> {
+                    pending.remove("img:" + file);
+                    if (bm != null) imgCache.put(file, bm);
+                    touchAllPages();
+                });
+            });
+        }
+        return null;
+    };
+
+    // ------------------------------------------------------------ paint
+    private final Paint pShadow = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pSel = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pSelFill = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pHandle = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pLasso = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pCursor = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pLaser = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pLaserCore = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint pZoom = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final float density;
+
+    public CanvasView(Context c) {
+        super(c);
+        density = getResources().getDisplayMetrics().density;
+        scroller = new OverScroller(c);
+        setFocusable(true);
+        pShadow.setColor(Ui.dark ? 0x66000000 : 0x1F000000);
+        pShadow.setMaskFilter(new BlurMaskFilter(6 * density, BlurMaskFilter.Blur.NORMAL));
+        pSel.setStyle(Paint.Style.STROKE);
+        pSel.setColor(Ui.ACCENT);
+        pSel.setStrokeWidth(1.5f * density);
+        pSel.setPathEffect(new DashPathEffect(new float[]{6 * density, 4 * density}, 0));
+        pSelFill.setColor((Ui.ACCENT & 0x00FFFFFF) | 0x14000000);
+        pHandle.setColor(Ui.ACCENT);
+        pLasso.setStyle(Paint.Style.STROKE);
+        pLasso.setColor(Ui.ACCENT);
+        pLasso.setStrokeWidth(1.6f * density);
+        pLasso.setPathEffect(new DashPathEffect(new float[]{5 * density, 4 * density}, 0));
+        pCursor.setStyle(Paint.Style.STROKE);
+        pCursor.setStrokeWidth(1.2f * density);
+        pLaser.setStyle(Paint.Style.STROKE);
+        pLaser.setStrokeCap(Paint.Cap.ROUND);
+        pLaser.setStrokeJoin(Paint.Join.ROUND);
+        pLaserCore.setStyle(Paint.Style.STROKE);
+        pLaserCore.setStrokeCap(Paint.Cap.ROUND);
+        pLaserCore.setStrokeJoin(Paint.Join.ROUND);
+        pZoom.setStyle(Paint.Style.STROKE);
+        pZoom.setStrokeWidth(2 * density);
+        pZoom.setColor((Ui.ACCENT & 0x00FFFFFF) | 0xCC000000);
+    }
+
+    public void setHost(Host h) { host = h; }
+
+    public void setNote(Note n, PdfRenderer renderer) {
+        note = n;
+        pdf = renderer;
+        layoutPages();
+        invalidate();
+    }
+
+    public Note getNote() { return note; }
+
+    public void release() {
+        worker.shutdownNow();
+        handler.removeCallbacksAndMessages(null);
+    }
+
+    // ================================================================ layout pagine
+
+    public void layoutPages() {
+        if (note == null) return;
+        int n = note.pages.size();
+        pageTop = new float[n];
+        pageLeft = new float[n];
+        if (note.horizontal && !note.whiteboard) {
+            float x = 0, maxH = 0;
+            for (int i = 0; i < n; i++) {
+                pageLeft[i] = x;
+                x += note.pages.get(i).w + GAP;
+                maxH = Math.max(maxH, note.pages.get(i).h);
+            }
+            totalW = Math.max(0, x - GAP);
+            totalH = maxH;
+        } else {
+            float y = 0, maxW = 0;
+            for (int i = 0; i < n; i++) {
+                pageTop[i] = y;
+                y += note.pages.get(i).h + GAP;
+                maxW = Math.max(maxW, note.pages.get(i).w);
+            }
+            totalH = Math.max(0, y - GAP);
+            totalW = maxW;
+        }
+        clamp();
+        notifyPage();
+    }
+
+    public float pageTop(int i) { return pageTop[i]; }
+
+    public int pageCount() { return note == null ? 0 : note.pages.size(); }
+
+    private boolean horizontalLayout() { return note != null && note.horizontal && !note.whiteboard; }
+
+    /** Pagina sotto un punto in coordinate documento (la più vicina se nel vuoto). */
+    private int pageAt(float dx, float dy) {
+        if (!horizontalLayout()) return pageAtDocY(dy);
+        int best = 0;
+        float bestD = Float.MAX_VALUE;
+        for (int i = 0; i < pageLeft.length; i++) {
+            Page p = note.pages.get(i);
+            if (dx >= pageLeft[i] && dx <= pageLeft[i] + p.w) return i;
+            float d = Math.min(Math.abs(dx - pageLeft[i]), Math.abs(dx - pageLeft[i] - p.w));
+            if (d < bestD) { bestD = d; best = i; }
+        }
+        return best;
+    }
+
+    private int pageAtDocY(float dy) {
+        int best = 0;
+        float bestD = Float.MAX_VALUE;
+        for (int i = 0; i < pageTop.length; i++) {
+            Page p = note.pages.get(i);
+            if (dy >= pageTop[i] && dy <= pageTop[i] + p.h) return i;
+            float d = Math.min(Math.abs(dy - pageTop[i]), Math.abs(dy - pageTop[i] - p.h));
+            if (d < bestD) { bestD = d; best = i; }
+        }
+        return best;
+    }
+
+    public int currentPage() {
+        if (note == null || getHeight() == 0) return 0;
+        float cx = (getWidth() * 0.5f - tx) / scale, cy = (getHeight() * 0.4f - ty) / scale;
+        return pageAt(cx, cy);
+    }
+
+    private int lastNotifiedPage = -1, lastNotifiedTotal = -1;
+
+    private void notifyPage() {
+        if (host == null || note == null) return;
+        int c = currentPage(), t = note.pages.size();
+        if (c != lastNotifiedPage || t != lastNotifiedTotal) {
+            lastNotifiedPage = c; lastNotifiedTotal = t;
+            host.onPageChanged(c, t);
+        }
+    }
+
+    // ================================================================ trasformazioni
+
+    @Override protected void onSizeChanged(int w, int h, int ow, int oh) {
+        super.onSizeChanged(w, h, ow, oh);
+        float margin = 20 * density;
+        float newFit = (w - 2 * margin) / Page.WIDTH;
+        if (horizontalLayout() && note.pages.size() > 0)
+            newFit = Math.min(newFit, (h - 2 * margin) / note.pages.get(0).h);
+        if (!laidOut) {
+            fitScale = newFit;
+            scale = fitScale;
+            tx = margin;
+            ty = margin;
+            if (note != null && note.whiteboard) {
+                // lavagna: parti dal centro
+                Page p = note.pages.get(0);
+                tx = w / 2f - p.w / 2f * scale;
+                ty = h / 2f - p.h / 2f * scale;
+            }
+            laidOut = true;
+            if (note != null && note.whiteboard) handler.postDelayed(growCheck, 50);
+        } else {
+            float rel = scale / fitScale;
+            fitScale = newFit;
+            scale = fitScale * rel;
+        }
+        clamp();
+    }
+
+    public float getScale() { return scale; }
+
+    private boolean zoomLocked;
+
+    /** Zoom rispetto alla pagina a tutta larghezza (100%). */
+    public int zoomPercent() { return Math.round(scale / fitScale * 100f); }
+
+    public PointF pageToScreen(int page, float x, float y) {
+        return new PointF(tx + (pageLeft[page] + x) * scale, ty + (pageTop[page] + y) * scale);
+    }
+
+    public float pageLeft(int i) { return pageLeft[i]; }
+
+    private float docX(float sx) { return (sx - tx) / scale; }
+
+    private float docY(float sy) { return (sy - ty) / scale; }
+
+    private void clamp() {
+        if (getWidth() == 0 || note == null) return;
+        float W = getWidth(), H = getHeight();
+        float m = 20 * density;
+        float cw = totalW * scale, ch = totalH * scale;
+        if (note.whiteboard) {
+            // lavagna: si può andare fino ai bordi, tenendo sempre un po' di tela visibile
+            tx = Math.max(W * 0.5f - cw, Math.min(W * 0.5f, tx));
+            ty = Math.max(H * 0.5f - ch, Math.min(H * 0.5f, ty));
+            return;
+        }
+        if (horizontalLayout()) {
+            if (ch + 2 * m <= H) ty = (H - ch) / 2f;
+            else ty = Math.max(H - ch - m, Math.min(m, ty));
+            float minTx = Math.min(m, W - cw - W * 0.35f);
+            tx = Math.max(minTx, Math.min(m, tx));
+            return;
+        }
+        if (cw + 2 * m <= W) tx = (W - cw) / 2f;
+        else tx = Math.max(W - cw - m, Math.min(m, tx));
+        float minTy = Math.min(m, H - ch - H * 0.35f);
+        ty = Math.max(minTy, Math.min(m, ty));
+    }
+
+    // ---------------------------------------------------------------- lavagna senza bordi
+    private static final float WB_CHUNK = 3000f; // multiplo di molti passi di griglia (630 mm)
+    private final Runnable growCheck = this::growWhiteboard;
+
+    /** Allarga la lavagna in ogni direzione quando la vista si avvicina a un bordo. */
+    private void growWhiteboard() {
+        if (note == null || !note.whiteboard || note.pages.isEmpty() || getWidth() == 0) return;
+        if (state != S_NONE || !scroller.isFinished() || !selection.isEmpty()) return;
+        Page p = note.pages.get(0);
+        float W = getWidth(), H = getHeight();
+        float vl = -tx / scale, vt = -ty / scale, vr = (W - tx) / scale, vb = (H - ty) / scale;
+        float mx = Math.min(20000, Math.max(2500, 2.5f * (vr - vl))), my = Math.min(20000, Math.max(2500, 2.5f * (vb - vt)));
+        float dx = 0, dy = 0;
+        if (vl < mx) dx = (float) Math.ceil((mx - vl) / WB_CHUNK) * WB_CHUNK;
+        if (vt < my) dy = (float) Math.ceil((my - vt) / WB_CHUNK) * WB_CHUNK;
+        boolean grew = false;
+        if (dx > 0 || dy > 0) {
+            Matrix m = new Matrix();
+            m.setTranslate(dx, dy);
+            java.util.Set<Item> all = java.util.Collections.newSetFromMap(new java.util.IdentityHashMap<>());
+            all.addAll(p.items);
+            history.collectItems(p, all);
+            for (Item it : all) it.transform(m, 1f);
+            zoomBox.offset(dx, dy);
+            for (LaserStroke ls : laser) for (float[] pt : ls.pts) { pt[0] += dx; pt[1] += dy; }
+            p.w += dx; p.h += dy;
+            tx -= dx * scale; ty -= dy * scale;
+            vr += dx; vb += dy;
+            grew = true;
+        }
+        while (vr > p.w - mx) { p.w += WB_CHUNK; grew = true; }
+        while (vb > p.h - my) { p.h += WB_CHUNK; grew = true; }
+        if (grew) {
+            p.touch();
+            layoutPages();
+            invalidate();
+            if (host != null) { host.onContentChanged(); host.onTransformChanged(); }
+        }
+    }
+
+    private void transformChanged() {
+        if (note != null && note.whiteboard) { handler.removeCallbacks(growCheck); handler.postDelayed(growCheck, 120); }
+        clamp();
+        invalidate();
+        notifyPage();
+        if (host != null) host.onTransformChanged();
+    }
+
+    public void scrollToPage(int i) {
+        if (i < 0 || i >= pageTop.length) return;
+        if (horizontalLayout()) tx = 20 * density - pageLeft[i] * scale;
+        else ty = 20 * density - pageTop[i] * scale;
+        transformChanged();
+    }
+
+    /** Dopo aver trasformato la nota in lavagna: ricentra la vista. */
+    public void centerWhiteboard() {
+        layoutPages();
+        scale = fitScale;
+        if (note.whiteboard && !note.pages.isEmpty()) {
+            Page p = note.pages.get(0);
+            tx = getWidth() / 2f - p.w / 2f * scale;
+            ty = getHeight() / 2f - p.h / 2f * scale;
+        }
+        touchAllPages();
+        transformChanged();
+    }
+
+    public void zoomReset() {
+        scale = fitScale;
+        transformChanged();
+    }
+
+    @Override public void computeScroll() {
+        if (scroller.computeScrollOffset()) {
+            tx = scroller.getCurrX();
+            ty = scroller.getCurrY();
+            transformChanged();
+            postInvalidateOnAnimation();
+        }
+    }
+
+    // ================================================================ disegno
+
+    @Override protected void onDraw(Canvas canvas) {
+        if (note == null) { canvas.drawColor(Ui.WORKSPACE); return; }
+        if (note.whiteboard && !note.pages.isEmpty()) {
+            Page p0 = note.pages.get(0);
+            canvas.drawColor(inverted(p0) ? invertColor(p0.paper) : p0.paper);
+        } else canvas.drawColor(Ui.WORKSPACE);
+        int W = getWidth(), H = getHeight();
+        boolean hw = canvas.isHardwareAccelerated();
+        for (int i = 0; i < note.pages.size(); i++) {
+            Page p = note.pages.get(i);
+            float top = ty + pageTop[i] * scale, bottom = top + p.h * scale;
+            float left = tx + pageLeft[i] * scale, right = left + p.w * scale;
+            if (bottom < -50 || top > H + 50 || right < -50 || left > W + 50) continue;
+            canvas.save();
+            canvas.translate(left, top);
+            canvas.scale(scale, scale);
+            if (note.whiteboard) {
+                // lavagna infinita: sfondo disegnato solo nella zona visibile, poi gli elementi
+                RectF vis = new RectF(-left / scale, -top / scale, (W - left) / scale, (H - top) / scale);
+                int wl = inverted(p) ? canvas.saveLayer(vis, invertPaint) : -1;
+                drawWhiteboardBackground(canvas, p, vis);
+                if (hw) canvas.drawRenderNode(nodeFor(p));
+                else Renderer.drawItems(canvas, p, images, playbackOn() ? playback : null);
+                if (live != null && inkPage == i) Renderer.drawStroke(canvas, live, 1f);
+                if (zoomBoxOn && zoomPage == i) {
+                    pZoom.setStrokeWidth(2 * density / scale);
+                    canvas.drawRect(zoomBox, pZoom);
+                }
+                if (wl >= 0) canvas.restoreToCount(wl);
+                canvas.restore();
+                continue;
+            }
+            float sh = 2.5f / scale;
+            canvas.drawRect(0, sh, p.w, p.h + sh, pShadow);
+            int layer = -1;
+            if (inverted(p)) {
+                // livello solo sulla parte visibile della pagina: molto meno memoria quando si ingrandisce
+                float vl = Math.max(0, -left / scale), vt = Math.max(0, -top / scale);
+                float vr = Math.min(p.w, (W - left) / scale), vb = Math.min(p.h, (H - top) / scale);
+                layer = canvas.saveLayer(vl, vt, vr, vb, invertPaint);
+            }
+            if (hw) {
+                RenderNode node = nodeFor(p);
+                canvas.drawRenderNode(node);
+            } else {
+                Renderer.drawPage(canvas, p, pdfFor(p), images, playbackOn() ? playback : null);
+            }
+            if (live != null && inkPage == i) {
+                canvas.save();
+                canvas.clipRect(0, 0, p.w, p.h);
+                Renderer.drawStroke(canvas, live, 1f);
+                canvas.restore();
+            }
+            if (zoomBoxOn && zoomPage == i) {
+                pZoom.setStrokeWidth(2 * density / scale);
+                canvas.drawRect(zoomBox, pZoom);
+            }
+            if (layer >= 0) canvas.restoreToCount(layer);
+            canvas.restore();
+        }
+        drawOverlay(canvas);
+    }
+
+    private final android.graphics.Paint pBoard = new android.graphics.Paint();
+
+    private void drawWhiteboardBackground(Canvas c, Page p, RectF vis) {
+        RectF r = new RectF(vis);
+        if (!r.intersect(0, 0, p.w, p.h)) return;
+        pBoard.setColor(p.paper);
+        c.drawRect(r, pBoard);
+        Templates.drawRegion(c, p.template, p.paper, r);
+    }
+
+    private boolean playbackOn() { return playback != null && playbackMode; }
+
+    private RenderNode nodeFor(Page p) {
+        PageCache c = caches.get(p);
+        if (c == null) {
+            c = new PageCache();
+            c.node = new RenderNode("page");
+            caches.put(p, c);
+        }
+        Bitmap pdfBmp = pdfFor(p);
+        boolean pbOn = playbackOn();
+        int faded = pbOn ? countFaded(p) : -1;
+        if (c.version != p.version || c.pdfUsed != pdfBmp || c.playbackOn != pbOn || c.faded != faded) {
+            c.node.setPosition(0, 0, (int) Math.ceil(p.w), (int) Math.ceil(p.h));
+            RecordingCanvas rc = c.node.beginRecording();
+            if (note.whiteboard) Renderer.drawItems(rc, p, images, pbOn ? playback : null);
+            else Renderer.drawPage(rc, p, pdfBmp, images, pbOn ? playback : null);
+            c.node.endRecording();
+            c.version = p.version;
+            c.pdfUsed = pdfBmp;
+            c.playbackOn = pbOn;
+            c.faded = faded;
+        }
+        return c.node;
+    }
+
+    private int countFaded(Page p) {
+        int k = 0;
+        for (Item it : p.items) if (it instanceof Stroke && playback.faded((Stroke) it)) k++;
+        return k;
+    }
+
+    /** Disegna una pagina (per la finestra di zoom). */
+    public void drawPageContent(Canvas canvas, int i) {
+        Page p = note.pages.get(i);
+        if (note.whiteboard) {
+            Rect cb = canvas.getClipBounds();
+            drawWhiteboardBackground(canvas, p, new RectF(cb));
+            if (canvas.isHardwareAccelerated()) canvas.drawRenderNode(nodeFor(p));
+            else Renderer.drawItems(canvas, p, images, null);
+            if (live != null && inkPage == i) Renderer.drawStroke(canvas, live, 1f);
+            return;
+        }
+        if (canvas.isHardwareAccelerated()) canvas.drawRenderNode(nodeFor(p));
+        else Renderer.drawPage(canvas, p, pdfFor(p), images, null);
+        if (live != null && inkPage == i) Renderer.drawStroke(canvas, live, 1f);
+    }
+
+    private Bitmap pdfFor(Page p) {
+        if (p.pdfIndex < 0 || pdf == null) return null;
+        int needW = (int) Math.min(2600, Math.max(600, p.w * scale * 1.1f));
+        int bucket = needW <= 900 ? 900 : needW <= 1500 ? 1500 : needW <= 2100 ? 2100 : 2600;
+        Bitmap have = pdfCache.get(p.pdfIndex);
+        if ((have == null || have.getWidth() < bucket) && pdf != null) {
+            final int idx = p.pdfIndex;
+            final String key = "pdf:" + idx + ":" + bucket;
+            if (pending.add(key)) {
+                final PdfRenderer r = pdf;
+                worker.execute(() -> {
+                    Bitmap b = null;
+                    try { b = PdfTools.renderPdfPage(r, idx, bucket); } catch (Throwable t) { t.printStackTrace(); }
+                    final Bitmap fb = b;
+                    post(() -> {
+                        pending.remove(key);
+                        if (fb != null) {
+                            Bitmap old = pdfCache.get(idx);
+                            if (old == null || old.getWidth() < fb.getWidth()) pdfCache.put(idx, fb);
+                            invalidate();
+                        }
+                    });
+                });
+            }
+        }
+        return have;
+    }
+
+    public void touchAllPages() {
+        if (note == null) return;
+        for (Page p : note.pages) p.touch();
+        invalidate();
+    }
+
+    private void drawOverlay(Canvas canvas) {
+        // lazo in corso
+        if (state == S_DRAW && inkTool == TOOL_LASSO && !lassoPts.isEmpty() && inkPage >= 0) {
+            Path path = new Path();
+            if (lassoRect) {
+                PointF a = pageToScreen(inkPage, lassoX0, lassoY0);
+                PointF b = pageToScreen(inkPage, lassoPts.get(lassoPts.size() - 1).x, lassoPts.get(lassoPts.size() - 1).y);
+                path.addRect(Math.min(a.x, b.x), Math.min(a.y, b.y), Math.max(a.x, b.x), Math.max(a.y, b.y), Path.Direction.CW);
+            } else {
+                for (int i = 0; i < lassoPts.size(); i++) {
+                    PointF s = pageToScreen(inkPage, lassoPts.get(i).x, lassoPts.get(i).y);
+                    if (i == 0) path.moveTo(s.x, s.y); else path.lineTo(s.x, s.y);
+                }
+            }
+            canvas.drawPath(path, pLasso);
+        }
+        // selezione
+        if (!selection.isEmpty()) {
+            RectF r = selectionScreenRect();
+            canvas.drawRect(r, pSelFill);
+            canvas.drawRect(r, pSel);
+            float hr = 7 * density;
+            canvas.drawCircle(r.right, r.bottom, hr, pHandle);
+            if (canRotate()) {
+                canvas.drawLine(r.centerX(), r.top, r.centerX(), r.top - 22 * density, pSel);
+                canvas.drawCircle(r.centerX(), r.top - 22 * density, hr, pHandle);
+            }
+        }
+        // laser: ogni tratto svanisce per conto suo
+        if (!laser.isEmpty()) {
+            long now = SystemClock.uptimeMillis();
+            int base = laserColor & 0x00FFFFFF;
+            for (int k = laser.size() - 1; k >= 0; k--) {
+                LaserStroke ls = laser.get(k);
+                boolean active = state == S_DRAW && inkTool == TOOL_LASER && k == laser.size() - 1;
+                float fade = active ? 1f : Math.max(0f, 1f - Math.max(0, now - ls.last - 500) / 450f);
+                if (fade <= 0 || ls.pts.isEmpty()) { laser.remove(k); continue; }
+                Path path = new Path();
+                for (int i = 0; i < ls.pts.size(); i++) {
+                    float[] l = ls.pts.get(i);
+                    float sx = tx + l[0] * scale, sy = ty + l[1] * scale;
+                    if (i == 0) path.moveTo(sx, sy); else path.lineTo(sx, sy);
+                }
+                int a = (int) (fade * 255);
+                pLaser.setColor(base | ((a * 40 / 255) << 24));
+                pLaser.setStrokeWidth(16 * density);
+                canvas.drawPath(path, pLaser);
+                pLaser.setColor(base | ((a * 90 / 255) << 24));
+                pLaser.setStrokeWidth(9 * density);
+                canvas.drawPath(path, pLaser);
+                pLaser.setColor(base | (a << 24));
+                pLaser.setStrokeWidth(5 * density);
+                canvas.drawPath(path, pLaser);
+                pLaserCore.setColor(0x00FFF6F2 | ((a * 230 / 255) << 24));
+                pLaserCore.setStrokeWidth(2 * density);
+                canvas.drawPath(path, pLaserCore);
+                if (active) {
+                    float[] last = ls.pts.get(ls.pts.size() - 1);
+                    pLaserCore.setStyle(Paint.Style.FILL);
+                    canvas.drawCircle(tx + last[0] * scale, ty + last[1] * scale, 3.5f * density, pLaserCore);
+                    pLaserCore.setStyle(Paint.Style.STROKE);
+                }
+            }
+            if (!laser.isEmpty()) postInvalidateOnAnimation();
+        }
+        drawRuler(canvas);
+        // cursore in hover
+        if (hovering && hoverCursor && state == S_NONE && !onRuler(hoverX, hoverY)) {
+            if (tool == TOOL_ERASER) {
+                pCursor.setColor(0x99000000);
+                canvas.drawCircle(hoverX, hoverY, eraserSizeDp * density, pCursor);
+            } else if (tool == TOOL_PEN || tool == TOOL_HIGHLIGHTER) {
+                float r = Math.max(2f * density, (tool == TOOL_PEN ? penWidth : hlWidth) * scale / 2f);
+                pCursor.setColor(shownColor(tool == TOOL_PEN ? penColor : hlColor));
+                canvas.drawCircle(hoverX, hoverY, r, pCursor);
+            }
+        }
+    }
+
+    // ================================================================ input touch
+
+    private boolean fingerCanDraw() {
+        if (fingerMode == FINGER_DRAW) return true;
+        if (fingerMode == FINGER_NAVIGATE) return false;
+        return !stylusSeen;
+    }
+
+    private static boolean isStylus(MotionEvent e, int idx) {
+        int t = e.getToolType(idx);
+        return t == MotionEvent.TOOL_TYPE_STYLUS || t == MotionEvent.TOOL_TYPE_ERASER;
+    }
+
+    @Override public boolean onHoverEvent(MotionEvent e) {
+        if (isStylus(e, 0)) {
+            stylusSeen = true;
+            lastStylusTime = e.getEventTime();
+            int a = e.getActionMasked();
+            hovering = a != MotionEvent.ACTION_HOVER_EXIT;
+            hoverX = e.getX(); hoverY = e.getY();
+            invalidate();
+            return true;
+        }
+        return super.onHoverEvent(e);
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent e) {
+        if (note == null) return false;
+        int action = e.getActionMasked();
+        switch (action) {
+            case MotionEvent.ACTION_DOWN: {
+                scroller.forceFinished(true);
+                hovering = false;
+                boolean stylus = isStylus(e, 0);
+                if (stylus) { stylusSeen = true; requestUnbufferedDispatch(e); }
+                if (!stylus && isPalm(e)) { state = S_IGNORE; return true; }
+                if (!stylus && onRuler(e.getX(), e.getY())) {
+                    state = S_RULER;
+                    rulerRotating = false;
+                    rStartX = rulerX - e.getX(); rStartY = rulerY - e.getY();
+                    return true;
+                }
+                downX = e.getX(); downY = e.getY(); downTime = e.getEventTime();
+                maxPointers = 1;
+                multiMoved = false;
+                drawPointerId = e.getPointerId(0);
+                drawIsStylus = stylus;
+                if (stylus || fingerCanDraw()) {
+                    if (playbackMode) { state = S_TAP; return true; }
+                    startPointerInput(e, stylus);
+                } else {
+                    startNav(e);
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_POINTER_DOWN: {
+                if (state == S_IGNORE) return true;
+                if (state == S_RULER && e.getPointerCount() == 2 && !isStylus(e, e.getActionIndex())) {
+                    rulerRotating = true;
+                    rStartAngle = rulerAngle;
+                    rFingerAngle = (float) Math.toDegrees(Math.atan2(e.getY(1) - e.getY(0), e.getX(1) - e.getX(0)));
+                    rMidX = (e.getX(0) + e.getX(1)) / 2f; rMidY = (e.getY(0) + e.getY(1)) / 2f;
+                    rStartX = rulerX; rStartY = rulerY;
+                    return true;
+                }
+                if (state == S_RULER) return true;
+                int idx = e.getActionIndex();
+                maxPointers = Math.max(maxPointers, e.getPointerCount());
+                if ((state == S_DRAW || state == S_SEL || state == S_TAP) && drawIsStylus) return true; // palmo
+                if (isStylus(e, idx)) return true;
+                if (state == S_DRAW || state == S_SEL || state == S_TAP) {
+                    // il secondo dito trasforma il disegno col dito in navigazione
+                    cancelInk();
+                    cancelSelectionDrag();
+                }
+                if (e.getPointerCount() == 2) multiDownTime = e.getEventTime();
+                startNav(e);
+                return true;
+            }
+            case MotionEvent.ACTION_MOVE: {
+                if (state == S_RULER) {
+                    if (rulerRotating && e.getPointerCount() >= 2) {
+                        float fa = (float) Math.toDegrees(Math.atan2(e.getY(1) - e.getY(0), e.getX(1) - e.getX(0)));
+                        float ang = rStartAngle + (fa - rFingerAngle);
+                        float snapped = Math.round(ang / 45f) * 45f;
+                        if (Math.abs(snapped - ang) < 3) ang = snapped;
+                        rulerAngle = ang;
+                        float mx = (e.getX(0) + e.getX(1)) / 2f, my = (e.getY(0) + e.getY(1)) / 2f;
+                        rulerX = rStartX + (mx - rMidX); rulerY = rStartY + (my - rMidY);
+                    } else if (!rulerRotating) {
+                        rulerX = e.getX() + rStartX; rulerY = e.getY() + rStartY;
+                    }
+                    invalidate();
+                    return true;
+                }
+                if (drawIsStylus && (state == S_DRAW || state == S_SEL)) lastStylusTime = e.getEventTime();
+                if (state == S_DRAW || state == S_SEL) {
+                    int idx = e.findPointerIndex(drawPointerId);
+                    if (idx < 0) return true;
+                    if (state == S_SEL) { moveSelection(e.getX(idx), e.getY(idx)); return true; }
+                    float upx = unitsPerPx;
+                    for (int h = 0; h < e.getHistorySize(); h++) {
+                        inputMoveScreen(e.getHistoricalX(idx, h), e.getHistoricalY(idx, h), pressure(e.getHistoricalPressure(idx, h)));
+                    }
+                    inputMoveScreen(e.getX(idx), e.getY(idx), pressure(e.getPressure(idx)));
+                    unitsPerPx = upx;
+                    invalidate();
+                } else if (state == S_NAV) {
+                    moveNav(e);
+                } else if (state == S_TAP) {
+                    if (Math.hypot(e.getX() - downX, e.getY() - downY) > 12 * density && !drawIsStylus) startNav(e);
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_POINTER_UP: {
+                if (state == S_NAV) {
+                    // ricalcola il riferimento con i puntatori rimasti
+                    int up = e.getActionIndex();
+                    restartNav(e, up);
+                }
+                return true;
+            }
+            case MotionEvent.ACTION_UP: {
+                if (note != null && note.whiteboard) { handler.removeCallbacks(growCheck); handler.postDelayed(growCheck, 150); }
+                if (state == S_RULER) { state = S_NONE; return true; }
+                if (drawIsStylus) lastStylusTime = e.getEventTime();
+                boolean canceled = (e.getFlags() & MotionEvent.FLAG_CANCELED) != 0;
+                if (state == S_DRAW) {
+                    if (canceled) cancelInk(); else finishPointerInput(e);
+                } else if (state == S_SEL) {
+                    endSelectionDrag();
+                } else if (state == S_TAP) {
+                    onTap(e.getX(), e.getY());
+                } else if (state == S_NAV) {
+                    endNav(e);
+                }
+                state = S_NONE;
+                return true;
+            }
+            case MotionEvent.ACTION_CANCEL: {
+                if (state == S_DRAW) cancelInk();
+                if (state == S_SEL) endSelectionDrag();
+                state = S_NONE;
+                invalidate();
+                return true;
+            }
+        }
+        return true;
+    }
+
+    /**
+     * Palm rejection: con la penna in uso, un dito che appoggia mentre la penna è sospesa sullo schermo,
+     * subito dopo averla alzata, oppure con una superficie di contatto grande (il palmo) viene ignorato.
+     */
+    private boolean isPalm(MotionEvent e) {
+        if (!palmRejection) return false;
+        float major = e.getTouchMajor(0);
+        if (major > 0 && major > 34 * density) return true;
+        if (!stylusSeen || fingerMode == FINGER_DRAW) return false;
+        if (hovering && e.getEventTime() - lastStylusTime < 1500) return true;
+        return e.getEventTime() - lastStylusTime < 450;
+    }
+
+    private float pressure(float raw) {
+        if (!pressureOn || !drawIsStylus) return 0.5f;
+        float p = Math.max(0.02f, Math.min(1f, raw));
+        if (pressureCurve == 0) p = (float) Math.pow(p, 0.6);
+        else if (pressureCurve == 2) p = (float) Math.pow(p, 1.6);
+        smoothP = smoothP * 0.55f + p * 0.45f;
+        return smoothP;
+    }
+
+    // -------- input dal dispositivo puntatore (schermo -> pagina)
+
+    private void startPointerInput(MotionEvent e, boolean stylus) {
+        float x = e.getX(), y = e.getY();
+        boolean backEnd = e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER;
+        boolean button = (e.getButtonState() & (MotionEvent.BUTTON_STYLUS_PRIMARY | MotionEvent.BUTTON_SECONDARY)) != 0;
+        int buttonTool = -1;
+        if (backEnd) buttonTool = TOOL_ERASER;
+        else if (button) {
+            switch (stylusButtonAction) {
+                case 0: buttonTool = TOOL_ERASER; break;
+                case 1: buttonTool = TOOL_HIGHLIGHTER; break;
+                case 2: buttonTool = TOOL_LASSO; break;
+            }
+        }
+        // selezione: maniglie / trascinamento
+        if (!selection.isEmpty()) {
+            int mode = selectionHit(x, y);
+            if (mode >= 0) { startSelectionDrag(mode, x, y); state = S_SEL; return; }
+            clearSelection();
+        }
+        int t = buttonTool >= 0 ? buttonTool : tool;
+        inkFromToolbar = buttonTool < 0;
+        rulerSnap = 0;
+        if (rulerOn && (t == TOOL_PEN || t == TOOL_HIGHLIGHTER)) {
+            float nd = rulerNormal(x, y), half = rulerHalf();
+            if (Math.abs(Math.abs(nd) - half) < 30 * density) {
+                rulerSnap = nd < 0 ? -1 : 1;
+                float[] sp = snapToRuler(x, y);
+                x = sp[0]; y = sp[1];
+            }
+        }
+        if (t == TOOL_TEXT) { state = S_TAP; return; }
+        float dy = docY(y), dx = docX(x);
+        int pi = pageAt(dx, dy);
+        smoothP = stylus ? Math.max(0.05f, e.getPressure()) : 0.5f;
+        inkBegin(pi, dx - pageLeft[pi], dy - pageTop[pi], pressure(e.getPressure()), t, 1f / scale);
+        state = S_DRAW;
+        invalidate();
+    }
+
+    private void inputMoveScreen(float sx, float sy, float p) {
+        if (rulerSnap != 0) {
+            float[] sp = snapToRuler(sx, sy);
+            sx = sp[0]; sy = sp[1];
+            handler.removeCallbacks(holdRunnable);
+        }
+        inkMove(docX(sx) - pageLeft[inkPage], docY(sy) - pageTop[inkPage], p);
+    }
+
+    private void finishPointerInput(MotionEvent e) {
+        boolean tap = e.getEventTime() - downTime < 250 && Math.hypot(e.getX() - downX, e.getY() - downY) < 8 * density;
+        if (tap && inkTool == TOOL_LASSO) {
+            cancelInk();
+            selectAt(e.getX(), e.getY());
+            return;
+        }
+        inkEnd();
+    }
+
+    private void onTap(float x, float y) {
+        float dy = docY(y);
+        int pi = pageAt(docX(x), dy);
+        float px = docX(x) - pageLeft[pi], py = dy - pageTop[pi];
+        if (playbackMode) {
+            Stroke s = strokeAt(pi, px, py, 14 * density / scale);
+            if (s != null && s.recId >= 0 && host != null) host.onSeek(s.recId, s.timeMs);
+            return;
+        }
+        if (tool == TOOL_TEXT) {
+            Page p = note.pages.get(pi);
+            for (int i = p.items.size() - 1; i >= 0; i--) {
+                Item it = p.items.get(i);
+                if (it instanceof TextItem && it.bounds().contains(px, py)) {
+                    if (toggleCheckbox(p, (TextItem) it, px, py)) return;
+                    if (host != null) host.onEditText(pi, (TextItem) it, false);
+                    return;
+                }
+            }
+            TextItem t = new TextItem();
+            t.size = textSizeUnits;
+            t.style = textStyle;
+            t.color = penColor;
+            t.x = Math.max(10, Math.min(px, p.w - 120));
+            t.y = Math.max(5, py - t.size * 0.7f);
+            t.w = Math.max(150, Math.min(560, p.w - t.x - 20));
+            float[] lg = textGrid(p);
+            if (lg != null) t.snapToLines(lg[0], lg[1]);
+            if (host != null) host.onEditText(pi, t, true);
+        }
+    }
+
+    private Stroke strokeAt(int pi, float x, float y, float tol) {
+        Page p = note.pages.get(pi);
+        for (int i = p.items.size() - 1; i >= 0; i--) {
+            Item it = p.items.get(i);
+            if (!(it instanceof Stroke)) continue;
+            Stroke s = (Stroke) it;
+            RectF b = s.bounds();
+            if (x < b.left - tol || x > b.right + tol || y < b.top - tol || y > b.bottom + tol) continue;
+            for (int k = 0; k < s.n; k++)
+                if (Math.hypot(s.xs[k] - x, s.ys[k] - y) < tol + s.width / 2) return s;
+        }
+        return null;
+    }
+
+    // ================================================================ input astratto (anche dalla finestra zoom)
+
+    public void inkBegin(int page, float x, float y, float p, int t, float unitsPerPixel) {
+        inkPage = page;
+        inkTool = t;
+        unitsPerPx = unitsPerPixel;
+        shapeLocked = false;
+        Page pg = note.pages.get(page);
+        switch (t) {
+            case TOOL_PEN:
+            case TOOL_HIGHLIGHTER: {
+                live = new Stroke();
+                live.tool = t == TOOL_PEN ? Stroke.PEN : Stroke.HIGHLIGHTER;
+                live.color = t == TOOL_PEN ? penColor : hlColor;
+                live.width = t == TOOL_PEN ? penWidth : hlWidth;
+                live.style = t == TOOL_PEN ? penStyle : Stroke.MARKER;
+                if (host != null && host.recordingId() >= 0) {
+                    live.recId = host.recordingId();
+                    live.timeMs = host.recordingTimeMs();
+                }
+                live.add(x, y, p);
+                lastPX = x; lastPY = y;
+                smX = x; smY = y;
+                holdAnchorX = x; holdAnchorY = y;
+                handler.removeCallbacks(holdRunnable);
+                handler.postDelayed(holdRunnable, shapeHoldMs);
+                break;
+            }
+            case TOOL_ERASER: {
+                eraseSnapshot = new ArrayList<>(pg.items);
+                erasedSomething = false;
+                lastEraseX = x; lastEraseY = y;
+                eraseAt(pg, x, y);
+                break;
+            }
+            case TOOL_LASSO: {
+                lassoPts.clear();
+                lassoX0 = x; lassoY0 = y;
+                lassoPts.add(new PointF(x, y));
+                break;
+            }
+            case TOOL_LASER: {
+                laser.add(new LaserStroke());
+                addLaser(page, x, y);
+                break;
+            }
+        }
+        invalidate();
+    }
+
+    public void inkMove(float x, float y, float p) {
+        if (inkPage < 0) return;
+        Page pg = note.pages.get(inkPage);
+        switch (inkTool) {
+            case TOOL_PEN:
+            case TOOL_HIGHLIGHTER: {
+                if (live == null) return;
+                if (shapeLocked) { adjustShape(x, y); return; }
+                float d = (float) Math.hypot(x - lastPX, y - lastPY);
+                if (d < 0.7f * unitsPerPx) return;
+                if (inkTool == TOOL_PEN && smoothing > 0) {
+                    float a = 1f - Math.min(0.85f, smoothing / 100f * 0.85f);
+                    smX += (x - smX) * a;
+                    smY += (y - smY) * a;
+                    x = smX; y = smY;
+                    if (Math.hypot(x - lastPX, y - lastPY) < 0.5f * unitsPerPx) return;
+                }
+                if (inkTool == TOOL_HIGHLIGHTER && hlStraight) {
+                    float[] l = {live.xs[0], live.ys[0], x, y};
+                    float p0 = live.ps[0];
+                    live.clearPoints();
+                    live.add(l[0], l[1], p0);
+                    live.add(l[2], l[3], p0);
+                } else {
+                    live.add(x, y, p);
+                }
+                lastPX = x; lastPY = y;
+                if (Math.hypot(x - holdAnchorX, y - holdAnchorY) > 5 * unitsPerPx * density) {
+                    holdAnchorX = x; holdAnchorY = y;
+                    handler.removeCallbacks(holdRunnable);
+                    handler.postDelayed(holdRunnable, shapeHoldMs);
+                }
+                break;
+            }
+            case TOOL_ERASER: {
+                float r = eraserSizeDp * density * unitsPerPx;
+                float d = (float) Math.hypot(x - lastEraseX, y - lastEraseY);
+                int steps = Math.max(1, (int) Math.ceil(d / (r * 0.5f)));
+                for (int k = 1; k <= steps; k++) {
+                    float t = k / (float) steps;
+                    eraseAt(pg, lastEraseX + (x - lastEraseX) * t, lastEraseY + (y - lastEraseY) * t);
+                }
+                lastEraseX = x; lastEraseY = y;
+                break;
+            }
+            case TOOL_LASSO:
+                lassoPts.add(new PointF(x, y));
+                break;
+            case TOOL_LASER:
+                addLaser(inkPage, x, y);
+                break;
+        }
+        invalidate();
+    }
+
+    public void inkEnd() {
+        handler.removeCallbacks(holdRunnable);
+        if (inkPage < 0) return;
+        Page pg = note.pages.get(inkPage);
+        switch (inkTool) {
+            case TOOL_PEN:
+            case TOOL_HIGHLIGHTER: {
+                if (live == null) break;
+                Stroke s = live;
+                live = null;
+                if (!shapeLocked && inkTool == TOOL_PEN && shapeAuto && s.n > 4) {
+                    float[] shape = ShapeRecognizer.recognize(s);
+                    if (shape != null) ShapeRecognizer.apply(s, shape);
+                }
+                if (!s.uniform) s.densify(Math.max(1.5f, s.width * 0.6f));
+                ArrayList<Item> before = new ArrayList<>(pg.items);
+                pg.items.add(s);
+                pg.touch();
+                history.push(new History.PageItems(pg, before, pg.items));
+                autoAppendPage(inkPage);
+                changed();
+                break;
+            }
+            case TOOL_ERASER: {
+                if (erasedSomething) {
+                    history.push(new History.PageItems(pg, eraseSnapshot, pg.items));
+                    changed();
+                }
+                eraseSnapshot = null;
+                if (eraserReturns && inkFromToolbar && tool == TOOL_ERASER && host != null) host.onEraserDone();
+                break;
+            }
+            case TOOL_LASSO:
+                finishLasso(inkPage);
+                break;
+            case TOOL_LASER:
+                laserLast = SystemClock.uptimeMillis();
+                break;
+        }
+        inkPage = -1;
+        invalidate();
+    }
+
+    public void inkCancel() { cancelInk(); }
+
+    private void cancelInk() {
+        handler.removeCallbacks(holdRunnable);
+        if (inkPage >= 0 && inkTool == TOOL_ERASER && eraseSnapshot != null && erasedSomething) {
+            Page pg = note.pages.get(inkPage);
+            pg.items = new ArrayList<>(eraseSnapshot);
+            pg.touch();
+        }
+        eraseSnapshot = null;
+        live = null;
+        lassoPts.clear();
+        inkPage = -1;
+        state = S_NONE;
+        invalidate();
+    }
+
+    /** Penna ferma: trasforma il tratto in forma (o in linea retta per l'evidenziatore). */
+    private void onHold() {
+        if (live == null || shapeLocked || live.n < 4) return;
+        float[] shape = live.tool == Stroke.HIGHLIGHTER ? ShapeRecognizer.straight(live) : ShapeRecognizer.recognize(live);
+        if (shape == null) return;
+        ShapeRecognizer.apply(live, shape);
+        shapeLocked = true;
+        shapePts = shape;
+        shapeLockX = lastPX;
+        shapeLockY = lastPY;
+        shapeBounds = boundsOf(shape);
+        if (haptics) performHapticFeedback(android.view.HapticFeedbackConstants.CONTEXT_CLICK);
+        invalidate();
+    }
+
+    private static RectF boundsOf(float[] pts) {
+        RectF r = new RectF(pts[0], pts[1], pts[0], pts[1]);
+        for (int i = 0; i + 1 < pts.length; i += 2) r.union(pts[i], pts[i + 1]);
+        return r;
+    }
+
+    /** Dopo lo scatto in forma, continuando a trascinare la penna si ridimensiona la forma. */
+    private void adjustShape(float x, float y) {
+        if (shapePts == null) return;
+        float[] out;
+        if (shapePts.length == 4) {
+            // linea: l'estremo finale segue la penna
+            out = new float[]{shapePts[0], shapePts[1], x, y};
+            float[] l = out;
+            double ang = Math.toDegrees(Math.atan2(l[3] - l[1], l[2] - l[0]));
+            double snapped = Math.round(ang / 45.0) * 45.0;
+            if (Math.abs(snapped - ang) < 6) {
+                double len = Math.hypot(l[2] - l[0], l[3] - l[1]), r = Math.toRadians(snapped);
+                l[2] = l[0] + (float) (Math.cos(r) * len);
+                l[3] = l[1] + (float) (Math.sin(r) * len);
+            }
+        } else {
+            // forma chiusa: il lato più vicino al punto di blocco segue la penna, l'altro resta fermo
+            RectF b = shapeBounds;
+            float dx = x - shapeLockX, dy = y - shapeLockY;
+            boolean right = shapeLockX >= b.centerX(), bottom = shapeLockY >= b.centerY();
+            RectF nb = new RectF(b);
+            if (right) nb.right += dx; else nb.left += dx;
+            if (bottom) nb.bottom += dy; else nb.top += dy;
+            if (nb.width() < 4 || nb.height() < 4) return;
+            Matrix m = new Matrix();
+            m.setRectToRect(b, nb, Matrix.ScaleToFit.FILL);
+            out = shapePts.clone();
+            m.mapPoints(out);
+        }
+        float p = live.n > 0 ? live.ps[0] : 0.5f;
+        live.clearPoints();
+        for (int i = 0; i + 1 < out.length; i += 2) live.add(out[i], out[i + 1], p);
+        live.densify(4f);
+        lastPX = x; lastPY = y;
+        invalidate();
+    }
+
+    private void autoAppendPage(int pi) {
+        if (note.whiteboard) {
+            Page p = note.pages.get(pi);
+            RectF b = null;
+            for (int k = Math.max(0, p.items.size() - 1); k < p.items.size(); k++) b = p.items.get(k).bounds();
+            if (b == null) return;
+            boolean grew = false;
+            if (b.right > p.w - 800) { p.w += 3000; grew = true; }
+            if (b.bottom > p.h - 800) { p.h += 3000; grew = true; }
+            if (grew) { p.touch(); layoutPages(); }
+            return;
+        }
+        if (note.hasPdf || !autoAddPages) return;
+        if (pi == note.pages.size() - 1) {
+            Page last = note.pages.get(pi);
+            if (!last.items.isEmpty()) {
+                note.pages.add(last.blankLike());
+                layoutPages();
+            }
+        }
+    }
+
+    private void addLaser(int page, float x, float y) {
+        if (laser.isEmpty()) laser.add(new LaserStroke());
+        LaserStroke ls = laser.get(laser.size() - 1);
+        ls.pts.add(new float[]{pageLeft[page] + x, pageTop[page] + y});
+        if (ls.pts.size() > 600) ls.pts.remove(0);
+        laserLast = ls.last = SystemClock.uptimeMillis();
+        postInvalidateOnAnimation();
+    }
+
+    // ---------------- gomma
+
+    private void eraseAt(Page pg, float x, float y) {
+        float r = eraserSizeDp * density * unitsPerPx;
+        boolean changedHere = false;
+        for (int i = pg.items.size() - 1; i >= 0; i--) {
+            Item it = pg.items.get(i);
+            if (!(it instanceof Stroke)) continue;
+            Stroke s = (Stroke) it;
+            if (eraserMode == ERASE_HIGHLIGHTER && s.tool != Stroke.HIGHLIGHTER) continue;
+            RectF b = s.bounds();
+            if (x < b.left - r || x > b.right + r || y < b.top - r || y > b.bottom + r) continue;
+            float hw = s.tool == Stroke.HIGHLIGHTER ? s.width / 2 : s.maxWidth() / 2;
+            float rr = r + hw * 0.6f;
+            boolean hit = false;
+            for (int k = 0; k < s.n && !hit; k++) hit = Math.hypot(s.xs[k] - x, s.ys[k] - y) <= rr;
+            if (!hit && s.n > 1) {
+                for (int k = 1; k < s.n && !hit; k++)
+                    hit = ShapeRecognizer.segDist(x, y, s.xs[k - 1], s.ys[k - 1], s.xs[k], s.ys[k]) <= rr;
+            }
+            if (!hit) continue;
+            if (eraserMode == ERASE_PARTIAL) {
+                ArrayList<Stroke> parts = new ArrayList<>();
+                Stroke cur = null;
+                for (int k = 0; k < s.n; k++) {
+                    boolean inside = Math.hypot(s.xs[k] - x, s.ys[k] - y) <= rr;
+                    if (inside) { cur = null; continue; }
+                    if (cur == null) { cur = s.copyProps(); parts.add(cur); }
+                    cur.add(s.xs[k], s.ys[k], s.ps[k]);
+                }
+                pg.items.remove(i);
+                int ins = i;
+                for (Stroke part : parts) {
+                    if (part.n >= 2 || (part.n == 1 && s.n == 1)) pg.items.add(ins++, part);
+                }
+            } else {
+                pg.items.remove(i);
+            }
+            changedHere = true;
+        }
+        if (changedHere) {
+            erasedSomething = true;
+            pg.touch();
+        }
+    }
+
+    // ================================================================ lazo e selezione
+
+    private void finishLasso(int pi) {
+        Page pg = note.pages.get(pi);
+        ArrayList<Item> found = new ArrayList<>();
+        if (lassoRect) {
+            PointF last = lassoPts.get(lassoPts.size() - 1);
+            RectF r = new RectF(Math.min(lassoX0, last.x), Math.min(lassoY0, last.y), Math.max(lassoX0, last.x), Math.max(lassoY0, last.y));
+            for (Item it : pg.items) {
+                if (it instanceof Stroke) {
+                    Stroke s = (Stroke) it;
+                    int in = 0;
+                    for (int k = 0; k < s.n; k++) if (r.contains(s.xs[k], s.ys[k])) in++;
+                    if (in > s.n * 0.5f) found.add(it);
+                } else {
+                    RectF b = it.bounds();
+                    if (r.contains(b.centerX(), b.centerY())) found.add(it);
+                }
+            }
+        } else if (lassoPts.size() > 2) {
+            Path path = new Path();
+            path.moveTo(lassoPts.get(0).x, lassoPts.get(0).y);
+            for (PointF p : lassoPts) path.lineTo(p.x, p.y);
+            path.close();
+            RectF pb = new RectF();
+            path.computeBounds(pb, true);
+            Region clip = new Region((int) pb.left - 2, (int) pb.top - 2, (int) pb.right + 2, (int) pb.bottom + 2);
+            Region reg = new Region();
+            reg.setPath(path, clip);
+            for (Item it : pg.items) {
+                if (it instanceof Stroke) {
+                    Stroke s = (Stroke) it;
+                    int in = 0;
+                    for (int k = 0; k < s.n; k++) if (reg.contains((int) s.xs[k], (int) s.ys[k])) in++;
+                    if (in > s.n * 0.5f) found.add(it);
+                } else {
+                    RectF b = it.bounds();
+                    if (reg.contains((int) b.centerX(), (int) b.centerY())) found.add(it);
+                }
+            }
+        }
+        lassoPts.clear();
+        setSelection(pi, found);
+    }
+
+    private void selectAt(float sx, float sy) {
+        float dy = docY(sy);
+        int pi = pageAt(docX(sx), dy);
+        float x = docX(sx) - pageLeft[pi], y = dy - pageTop[pi];
+        Page pg = note.pages.get(pi);
+        for (int i = pg.items.size() - 1; i >= 0; i--) {
+            Item it = pg.items.get(i);
+            if (!(it instanceof Stroke) && it.bounds().contains(x, y)) {
+                ArrayList<Item> l = new ArrayList<>();
+                l.add(it);
+                setSelection(pi, l);
+                return;
+            }
+        }
+        Stroke s = strokeAt(pi, x, y, 10 * density / scale);
+        if (s != null) {
+            ArrayList<Item> l = new ArrayList<>();
+            l.add(s);
+            setSelection(pi, l);
+        }
+    }
+
+    private void setSelection(int pi, List<Item> items) {
+        selection.clear();
+        selection.addAll(items);
+        selPage = items.isEmpty() ? -1 : pi;
+        invalidate();
+        if (host != null) host.onSelectionChanged(!selection.isEmpty());
+    }
+
+    public void selectAllOnPage() {
+        int pi = currentPage();
+        setSelection(pi, note.pages.get(pi).items);
+    }
+
+    public boolean hasSelection() { return !selection.isEmpty(); }
+
+    public ArrayList<Stroke> selectedStrokes() {
+        ArrayList<Stroke> l = new ArrayList<>();
+        for (Item it : selection) if (it instanceof Stroke) l.add((Stroke) it);
+        return l;
+    }
+
+    /** Sostituisce la selezione con una casella di testo (conversione della scrittura). */
+    public void replaceSelectionWithText(String text) {
+        if (selection.isEmpty() || text == null || text.trim().isEmpty()) return;
+        Page pg = note.pages.get(selPage);
+        RectF b = selectionBounds();
+        int lines = Math.max(1, text.split("\n").length);
+        TextItem t = new TextItem();
+        t.text = text.trim();
+        t.x = b.left;
+        t.y = b.top;
+        t.w = Math.max(200, Math.min(pg.w - b.left - 10, b.width() * 1.15f));
+        t.size = Math.max(14, Math.min(90, b.height() / lines * 0.62f));
+        t.color = penColor;
+        for (Item it : selection) if (it instanceof Stroke) { t.color = ((Stroke) it).color; break; }
+        t.style = textStyle;
+        ArrayList<Item> before = new ArrayList<>(pg.items);
+        int idx = pg.items.indexOf(selection.get(0));
+        pg.items.removeAll(selection);
+        pg.items.add(Math.max(0, Math.min(idx, pg.items.size())), t);
+        pg.touch();
+        history.push(new History.PageItems(pg, before, pg.items));
+        ArrayList<Item> sel = new ArrayList<>();
+        sel.add(t);
+        setSelection(selPage, sel);
+        changed();
+    }
+
+    /** Ricalcola la vista (dopo un cambio di scorrimento orizzontale/verticale). */
+    public void resetView() {
+        laidOut = false;
+        layoutPages();
+        onSizeChanged(getWidth(), getHeight(), getWidth(), getHeight());
+        transformChanged();
+    }
+
+    public void clearSelection() {
+        if (selection.isEmpty()) return;
+        selection.clear();
+        selPage = -1;
+        invalidate();
+        if (host != null) host.onSelectionChanged(false);
+    }
+
+    private RectF selectionBounds() {
+        RectF r = null;
+        for (Item it : selection) {
+            RectF b = it.bounds();
+            if (r == null) r = new RectF(b); else r.union(b);
+        }
+        return r == null ? new RectF() : r;
+    }
+
+    public RectF selectionScreenRect() {
+        RectF b = selectionBounds();
+        if (selPage < 0) return new RectF();
+        PointF a = pageToScreen(selPage, b.left, b.top), c = pageToScreen(selPage, b.right, b.bottom);
+        RectF r = new RectF(a.x, a.y, c.x, c.y);
+        r.inset(-6 * density, -6 * density);
+        return r;
+    }
+
+    private boolean canRotate() {
+        for (Item it : selection) if (!(it instanceof Stroke)) return false;
+        return true;
+    }
+
+    private int selectionHit(float x, float y) {
+        RectF r = selectionScreenRect();
+        float tol = 22 * density;
+        if (Math.hypot(x - r.right, y - r.bottom) < tol) return SEL_SCALE;
+        if (canRotate() && Math.hypot(x - r.centerX(), y - (r.top - 22 * density)) < tol) return SEL_ROTATE;
+        RectF big = new RectF(r);
+        big.inset(-8 * density, -8 * density);
+        if (big.contains(x, y)) return SEL_MOVE;
+        return -1;
+    }
+
+    private void startSelectionDrag(int mode, float x, float y) {
+        selMode = mode;
+        selBefore = new ArrayList<>();
+        for (Item it : selection) selBefore.add(it.copy());
+        selStartBounds = selectionBounds();
+        selDownPX = docX(x) - pageLeft[selPage];
+        selDownPY = docY(y) - pageTop[selPage];
+    }
+
+    private void moveSelection(float sx, float sy) {
+        float px = docX(sx) - pageLeft[selPage], py = docY(sy) - pageTop[selPage];
+        Matrix m = new Matrix();
+        float sc = 1f;
+        RectF b = selStartBounds;
+        if (selMode == SEL_MOVE) {
+            m.setTranslate(px - selDownPX, py - selDownPY);
+        } else if (selMode == SEL_SCALE && selection.size() == 1 && selection.get(0) instanceof TextItem) {
+            TextItem t = (TextItem) selection.get(0);
+            t.restoreFrom(selBefore.get(0));
+            t.w = Math.max(60, px - t.x);
+            note.pages.get(selPage).touch();
+            invalidate();
+            if (host != null) host.onSelectionChanged(true);
+            return;
+        } else if (selMode == SEL_SCALE) {
+            float w0 = Math.max(1, b.width()), h0 = Math.max(1, b.height());
+            float fx = (px - b.left) / w0, fy = (py - b.top) / h0;
+            sc = Math.max(0.1f, Math.min(10f, Math.max(fx, fy)));
+            m.setScale(sc, sc, b.left, b.top);
+        } else {
+            double a0 = Math.atan2(selDownPY - b.centerY(), selDownPX - b.centerX());
+            double a1 = Math.atan2(py - b.centerY(), px - b.centerX());
+            float deg = (float) Math.toDegrees(a1 - a0);
+            float snapped = Math.round(deg / 45f) * 45f;
+            if (Math.abs(snapped - deg) < 4) deg = snapped;
+            m.setRotate(deg, b.centerX(), b.centerY());
+        }
+        for (int i = 0; i < selection.size(); i++) {
+            Item it = selection.get(i);
+            it.restoreFrom(selBefore.get(i));
+            it.transform(m, sc);
+        }
+        note.pages.get(selPage).touch();
+        invalidate();
+        if (host != null) host.onSelectionChanged(true);
+    }
+
+    private void endSelectionDrag() {
+        if (selBefore == null) return;
+        // il testo allineato alle righe torna sulla riga più vicina
+        Page sp = note.pages.get(selPage);
+        float[] lg = textGrid(sp);
+        for (Item it : selection)
+            if (it instanceof TextItem && ((TextItem) it).lineStep > 0 && lg != null) ((TextItem) it).snapToLines(lg[0], lg[1]);
+        sp.touch();
+        ArrayList<Item> after = new ArrayList<>();
+        for (Item it : selection) after.add(it.copy());
+        history.push(new History.Modify(note.pages.get(selPage), selection, selBefore, after));
+        selBefore = null;
+        changed();
+        if (host != null) host.onSelectionChanged(true);
+    }
+
+    private void cancelSelectionDrag() {
+        if (state != S_SEL || selBefore == null) return;
+        for (int i = 0; i < selection.size(); i++) selection.get(i).restoreFrom(selBefore.get(i));
+        note.pages.get(selPage).touch();
+        selBefore = null;
+    }
+
+    public void deleteSelection() {
+        if (selection.isEmpty()) return;
+        Page pg = note.pages.get(selPage);
+        ArrayList<Item> before = new ArrayList<>(pg.items);
+        pg.items.removeAll(selection);
+        pg.touch();
+        history.push(new History.PageItems(pg, before, pg.items));
+        clearSelection();
+        changed();
+    }
+
+    public void copySelection() {
+        clipboard = new ArrayList<>();
+        for (Item it : selection) clipboard.add(it.copy());
+    }
+
+    public void cutSelection() { copySelection(); deleteSelection(); }
+
+    public static boolean hasClipboard() { return !clipboard.isEmpty(); }
+
+    public void duplicateSelection() {
+        if (selection.isEmpty()) return;
+        Page pg = note.pages.get(selPage);
+        ArrayList<Item> before = new ArrayList<>(pg.items);
+        ArrayList<Item> copies = new ArrayList<>();
+        Matrix m = new Matrix();
+        m.setTranslate(24, 24);
+        for (Item it : selection) { Item c = it.copy(); c.transform(m, 1f); copies.add(c); }
+        pg.items.addAll(copies);
+        pg.touch();
+        history.push(new History.PageItems(pg, before, pg.items));
+        setSelection(selPage, copies);
+        changed();
+    }
+
+    public void paste() {
+        if (clipboard.isEmpty()) return;
+        int pi = currentPage();
+        Page pg = note.pages.get(pi);
+        RectF b = null;
+        for (Item it : clipboard) { if (b == null) b = new RectF(it.bounds()); else b.union(it.bounds()); }
+        // centra nella parte visibile della pagina
+        float cy = (getHeight() / 2f - ty) / scale - pageTop[pi];
+        float cx = (getWidth() / 2f - tx) / scale - pageLeft[pi];
+        cy = Math.max(b.height() / 2, Math.min(pg.h - b.height() / 2, cy));
+        cx = Math.max(b.width() / 2, Math.min(pg.w - b.width() / 2, cx));
+        Matrix m = new Matrix();
+        m.setTranslate(cx - b.centerX(), cy - b.centerY());
+        ArrayList<Item> before = new ArrayList<>(pg.items);
+        ArrayList<Item> copies = new ArrayList<>();
+        for (Item it : clipboard) { Item c = it.copy(); c.transform(m, 1f); copies.add(c); }
+        pg.items.addAll(copies);
+        pg.touch();
+        history.push(new History.PageItems(pg, before, pg.items));
+        setSelection(pi, copies);
+        changed();
+    }
+
+    public void recolorSelection(int color) {
+        if (selection.isEmpty()) return;
+        ArrayList<Item> before = new ArrayList<>(), after = new ArrayList<>();
+        for (Item it : selection) {
+            before.add(it.copy());
+            if (it instanceof Stroke) { ((Stroke) it).color = color; ((Stroke) it).invalidate(); }
+            else if (it instanceof TextItem) ((TextItem) it).color = color;
+            after.add(it.copy());
+        }
+        Page pg = note.pages.get(selPage);
+        pg.touch();
+        history.push(new History.Modify(pg, selection, before, after));
+        changed();
+    }
+
+    public void restyleSelection(int style) {
+        if (selection.isEmpty()) return;
+        ArrayList<Item> before = new ArrayList<>(), after = new ArrayList<>();
+        for (Item it : selection) {
+            before.add(it.copy());
+            if (it instanceof Stroke && ((Stroke) it).tool == Stroke.PEN) { ((Stroke) it).style = style; ((Stroke) it).invalidate(); }
+            after.add(it.copy());
+        }
+        Page pg = note.pages.get(selPage);
+        pg.touch();
+        history.push(new History.Modify(pg, selection, before, after));
+        changed();
+    }
+
+    /** Sposta la selezione in primo piano o sullo sfondo. */
+    public void arrangeSelection(boolean front) {
+        if (selection.isEmpty()) return;
+        Page pg = note.pages.get(selPage);
+        ArrayList<Item> before = new ArrayList<>(pg.items);
+        pg.items.removeAll(selection);
+        if (front) pg.items.addAll(selection); else pg.items.addAll(0, selection);
+        pg.touch();
+        history.push(new History.PageItems(pg, before, pg.items));
+        changed();
+    }
+
+    // ================================================================ testo e immagini
+
+    /** Chiamato dall'editor alla fine della modifica di una casella di testo. */
+    public void finishText(int pi, TextItem item, boolean isNew, TextItem before) {
+        Page pg = note.pages.get(pi);
+        item.hidden = false;
+        boolean empty = item.text.trim().isEmpty();
+        if (isNew) {
+            if (!empty) {
+                ArrayList<Item> b = new ArrayList<>(pg.items);
+                pg.items.add(item);
+                history.push(new History.PageItems(pg, b, pg.items));
+                changed();
+            }
+        } else {
+            if (empty) {
+                ArrayList<Item> b = new ArrayList<>(pg.items);
+                item.restoreFrom(before);
+                pg.items.remove(item);
+                history.push(new History.PageItems(pg, b, pg.items));
+                changed();
+            } else if (!item.text.equals(before.text) || item.style != before.style || item.size != before.size || item.color != before.color
+                    || item.w != before.w || item.x != before.x || item.y != before.y || item.lineStep != before.lineStep) {
+                ArrayList<Item> its = new ArrayList<>();
+                its.add(item);
+                ArrayList<Item> bl = new ArrayList<>();
+                bl.add(before);
+                ArrayList<Item> al = new ArrayList<>();
+                al.add(item.copy());
+                history.push(new History.Modify(pg, its, bl, al));
+                changed();
+            }
+        }
+        pg.touch();
+        invalidate();
+    }
+
+    public void insertImage(String file, int bw, int bh) {
+        int pi = currentPage();
+        Page pg = note.pages.get(pi);
+        ImageItem im = new ImageItem();
+        im.file = file;
+        float w = pg.w * 0.6f, h = w * bh / Math.max(1f, bw);
+        if (h > pg.h * 0.6f) { h = pg.h * 0.6f; w = h * bw / Math.max(1f, bh); }
+        float cy = (getHeight() / 2f - ty) / scale - pageTop[pi];
+        float cx = (getWidth() / 2f - tx) / scale - pageLeft[pi];
+        im.w = w; im.h = h;
+        im.x = note.whiteboard ? cx - w / 2 : (pg.w - w) / 2;
+        im.y = Math.max(10, Math.min(pg.h - h - 10, cy - h / 2));
+        ArrayList<Item> before = new ArrayList<>(pg.items);
+        pg.items.add(im);
+        pg.touch();
+        history.push(new History.PageItems(pg, before, pg.items));
+        ArrayList<Item> sel = new ArrayList<>();
+        sel.add(im);
+        setSelection(pi, sel);
+        changed();
+    }
+
+    // ================================================================ pagine
+
+    public void pagesChanged() {
+        layoutPages();
+        clearSelection();
+        invalidate();
+        changed();
+    }
+
+    private void pushPages(List<Page> before) {
+        history.push(new History.Pages(note.pages, before, note.pages, this::pagesChanged));
+        pagesChanged();
+    }
+
+    public void addPageAfter(int i, Page p) {
+        ArrayList<Page> before = new ArrayList<>(note.pages);
+        note.pages.add(i + 1, p);
+        pushPages(before);
+        scrollToPage(i + 1);
+    }
+
+    public void deletePage(int i) {
+        if (note.pages.size() <= 1) return;
+        ArrayList<Page> before = new ArrayList<>(note.pages);
+        note.pages.remove(i);
+        pushPages(before);
+    }
+
+    public void duplicatePage(int i) {
+        ArrayList<Page> before = new ArrayList<>(note.pages);
+        note.pages.add(i + 1, note.pages.get(i).deepCopy());
+        pushPages(before);
+    }
+
+    public void movePage(int from, int to) {
+        if (to < 0 || to >= note.pages.size() || from == to) return;
+        ArrayList<Page> before = new ArrayList<>(note.pages);
+        Page p = note.pages.remove(from);
+        note.pages.add(to, p);
+        pushPages(before);
+    }
+
+    public void clearPage(int i) {
+        Page pg = note.pages.get(i);
+        if (pg.items.isEmpty()) return;
+        ArrayList<Item> before = new ArrayList<>(pg.items);
+        pg.items.clear();
+        pg.touch();
+        history.push(new History.PageItems(pg, before, pg.items));
+        changed();
+    }
+
+    // ================================================================ annulla/ripeti
+
+    public void undo() {
+        clearSelection();
+        if (history.undo()) { invalidate(); changed(); }
+    }
+
+    public void redo() {
+        clearSelection();
+        if (history.redo()) { invalidate(); changed(); }
+    }
+
+    private void changed() {
+        if (host != null) { host.onContentChanged(); host.onHistoryChanged(); }
+        invalidate();
+    }
+
+    // ================================================================ riproduzione
+
+    public void setPlayback(Renderer.Playback pb) {
+        playback = pb;
+        invalidate();
+    }
+
+    public void playbackTick() { invalidate(); }
+
+    // ================================================================ navigazione
+
+    private void startNav(MotionEvent e) {
+        state = S_NAV;
+        if (velocity == null) velocity = VelocityTracker.obtain(); else velocity.clear();
+        velocity.addMovement(e);
+        setNavReference(e, -1);
+    }
+
+    private void restartNav(MotionEvent e, int excluded) { setNavReference(e, excluded); }
+
+    private void setNavReference(MotionEvent e, int excluded) {
+        float sx = 0, sy = 0;
+        int cnt = 0;
+        for (int i = 0; i < e.getPointerCount(); i++) {
+            if (i == excluded || isStylus(e, i)) continue;
+            sx += e.getX(i); sy += e.getY(i); cnt++;
+        }
+        if (cnt == 0) return;
+        navLastX = sx / cnt; navLastY = sy / cnt;
+        pinchStartDist = 0;
+        if (cnt >= 2) {
+            int a = -1, b = -1;
+            for (int i = 0; i < e.getPointerCount(); i++) {
+                if (i == excluded || isStylus(e, i)) continue;
+                if (a < 0) a = i; else if (b < 0) b = i;
+            }
+            pinchStartDist = (float) Math.hypot(e.getX(a) - e.getX(b), e.getY(a) - e.getY(b));
+            pinchStartScale = scale;
+            pinchDocX = docX(navLastX);
+            pinchDocY = docY(navLastY);
+        }
+    }
+
+    private void moveNav(MotionEvent e) {
+        if (velocity != null) velocity.addMovement(e);
+        float sx = 0, sy = 0;
+        int cnt = 0, a = -1, b = -1;
+        for (int i = 0; i < e.getPointerCount(); i++) {
+            if (isStylus(e, i)) continue;
+            sx += e.getX(i); sy += e.getY(i); cnt++;
+            if (a < 0) a = i; else if (b < 0) b = i;
+        }
+        if (cnt == 0) return;
+        float cx = sx / cnt, cy = sy / cnt;
+        if (Math.hypot(cx - navLastX, cy - navLastY) > 10 * density) multiMoved = true;
+        if (cnt >= 2 && pinchStartDist > 10) {
+            float d = (float) Math.hypot(e.getX(a) - e.getX(b), e.getY(a) - e.getY(b));
+            if (Math.abs(d - pinchStartDist) > 12 * density) multiMoved = true;
+            float ns = pinchStartScale * d / pinchStartDist;
+            float minS = note.whiteboard ? fitScale * 0.08f : fitScale * 0.35f;
+            ns = Math.max(minS, Math.min(fitScale * 6f, ns));
+            // fermo: a pagina intera lo zoom si blocca, serve un gesto più deciso per uscire
+            float rel = ns / fitScale;
+            boolean inDetent = Math.abs(rel - 1f) < 0.1f;
+            if (inDetent) {
+                ns = fitScale;
+                if (!zoomLocked && haptics) performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
+            }
+            zoomLocked = inDetent;
+            scale = ns;
+            tx = cx - pinchDocX * scale;
+            ty = cy - pinchDocY * scale;
+        } else {
+            tx += cx - navLastX;
+            ty += cy - navLastY;
+            navLastX = cx; navLastY = cy;
+        }
+        transformChanged();
+    }
+
+    private void endNav(MotionEvent e) {
+        if (zoomBoxOn && maxPointers == 1 && !multiMoved && e.getEventTime() - downTime < 300) {
+            // tocco singolo col dito: sposta lì la finestra di zoom
+            float dy = docY(e.getY());
+            int pi = pageAt(docX(e.getX()), dy);
+            float px = docX(e.getX()) - pageLeft[pi], py = dy - pageTop[pi];
+            float w = zoomBox.width(), h = zoomBox.height();
+            Page p = note.pages.get(pi);
+            float left = Math.max(0, Math.min(p.w - w, px - w * 0.1f));
+            float top = Math.max(0, Math.min(p.h - h, py - h / 2));
+            zoomPage = pi;
+            zoomBox.set(left, top, left + w, top + h);
+            invalidate();
+            if (host != null) host.onZoomBoxMoved();
+            return;
+        }
+        long dt = e.getEventTime() - multiDownTime;
+        if (gestureUndo && maxPointers >= 2 && !multiMoved && dt < 350) {
+            // tocco con due dita = annulla, tre dita = ripeti
+            if (maxPointers >= 3) redo(); else undo();
+            return;
+        }
+        if (maxPointers == 1 && velocity != null) {
+            velocity.computeCurrentVelocity(1000);
+            float vx = velocity.getXVelocity(), vy = velocity.getYVelocity();
+            if (Math.hypot(vx, vy) > 300) {
+                int W = getWidth(), H = getHeight();
+                float cw = totalW * scale, ch = totalH * scale;
+                int minX = (int) Math.min(tx, W - cw - W * 0.35f), maxX = (int) Math.max(tx, 20 * density);
+                int minY = (int) (H - ch - H * 0.35f), maxY = (int) (20 * density);
+                if (note.whiteboard) { minX = (int) (W * 0.5f - cw); maxX = (int) (W * 0.5f); minY = (int) (H * 0.5f - ch); maxY = (int) (H * 0.5f); }
+                scroller.fling((int) tx, (int) ty, (int) vx, (int) vy, minX, maxX, Math.min(minY, maxY), maxY);
+                postInvalidateOnAnimation();
+            }
+        }
+    }
+
+    @Override protected void onDetachedFromWindow() {
+        super.onDetachedFromWindow();
+        if (velocity != null) { velocity.recycle(); velocity = null; }
+    }
+
+    public Rect visibleRect() { return new Rect(0, 0, getWidth(), getHeight()); }
+}

@@ -1,0 +1,477 @@
+package dev.paciocs.tratto;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.Context;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.RectF;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.RippleDrawable;
+import android.os.Build;
+import android.os.Bundle;
+import android.text.TextUtils;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowInsets;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.SeekBar;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import java.util.function.Consumer;
+import java.util.function.IntConsumer;
+import java.util.function.IntFunction;
+import java.util.function.IntSupplier;
+
+/** Schermata delle impostazioni, costruita in codice. */
+public class SettingsActivity extends Activity {
+
+    private static final String[] THEMES = {"Automatico", "Chiaro", "Scuro"};
+    private static final String[] FINGER = {"Automatico", "Disegna", "Scorri e zooma"};
+    private static final String[] CURVES = {"Morbida", "Normale", "Decisa"};
+    private static final String[] BUTTON = {"Gomma", "Evidenziatore", "Lazo", "Nessuna azione"};
+    private static final String[] QUALITY = {"Bassa · 64 kbps", "Media · 128 kbps", "Alta · 192 kbps"};
+    private static final String[] LANG_NAMES = {"Italiano", "English", "Español", "Français", "Deutsch", "Português"};
+
+    private static final String MODEL_HINT = "Serve per cercare nella scrittura e convertirla in testo";
+
+    private LinearLayout content;
+    private LinearLayout card;
+    private int bottomInset;
+    private boolean downloading;
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        Ui.init(this);
+        super.onCreate(savedInstanceState);
+        setContentView(buildUi());
+        Ui.styleWindow(this);
+    }
+
+    // =====================================================================
+    // struttura
+
+    private View buildUi() {
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(Ui.BAR);
+
+        // barra superiore
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(6), 0, dp(16), 0);
+        bar.setBackgroundColor(Ui.BAR);
+        IconButton back = new IconButton(this, "back");
+        back.setContentDescription("Indietro");
+        back.setOnClickListener(v -> finish());
+        bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        TextView title = Ui.text(this, "Impostazioni", 20, Ui.INK);
+        title.setTypeface(Ui.MEDIUM);
+        title.setSingleLine(true);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        tlp.leftMargin = dp(8);
+        bar.addView(title, tlp);
+        root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
+        root.addView(hairline(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
+
+        // contenuto scorrevole, largo al massimo 720dp e centrato
+        ScrollView scroll = new ScrollView(this);
+        scroll.setBackgroundColor(Ui.BG);
+        scroll.setFillViewport(true);
+        scroll.setClipToPadding(false);
+        FrameLayout frame = new FrameLayout(this);
+        final int maxW = dp(720);
+        content = new LinearLayout(this) {
+            @Override
+            protected void onMeasure(int w, int h) {
+                if (MeasureSpec.getSize(w) > maxW) w = MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.EXACTLY);
+                super.onMeasure(w, h);
+            }
+        };
+        content.setOrientation(LinearLayout.VERTICAL);
+        content.setPadding(dp(16), dp(8), dp(16), dp(32));
+        frame.addView(content, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
+        scroll.addView(frame, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        buildSections();
+
+        if (Build.VERSION.SDK_INT >= 30) {
+            root.setOnApplyWindowInsetsListener((v, ins) -> {
+                android.graphics.Insets b = ins.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+                v.setPadding(b.left, b.top, b.right, 0);
+                bottomInset = b.bottom;
+                scroll.setPadding(0, 0, 0, bottomInset);
+                return WindowInsets.CONSUMED;
+            });
+        }
+        return root;
+    }
+
+    private void buildSections() {
+        final Context c = this;
+
+        section("Aspetto");
+        choice("Tema", null, THEMES, () -> Ui.themePref(c), v -> {
+            if (v == Ui.themePref(c)) return;
+            Ui.setThemePref(c, v);
+            recreate();
+        });
+        toggle("Pagine scure in modalità scura", "Inverte i colori di fogli e inchiostro, mantenendo le tinte",
+                Settings.darkPages(c), v -> Settings.setDarkPages(c, v));
+
+        section("Penna e scrittura");
+        toggle("Rifiuto del palmo", "Ignora la mano appoggiata mentre usi la penna",
+                Settings.palmRejection(c), v -> Settings.setPalmRejection(c, v));
+        choice("Uso del dito", null, FINGER, () -> Settings.fingerMode(c), v -> Settings.setFingerMode(c, v));
+        Row curve = new Row("Risposta alla pressione", null);
+        toggle("Sensibilità alla pressione", "Lo spessore del tratto segue la forza sulla penna",
+                Settings.pressure(c), v -> { Settings.setPressure(c, v); curve.setAvailable(v); });
+        attachChoice(curve, CURVES, () -> Settings.pressureCurve(c), v -> Settings.setPressureCurve(c, v));
+        curve.setAvailable(Settings.pressure(c));
+        number("Stabilizzazione del tratto", "Rende più morbide le linee incerte", 0, 100, 1,
+                () -> Settings.smoothing(c), v -> Settings.setSmoothing(c, v),
+                v -> v == 0 ? "Nessuna" : v + "%");
+        choice("Tasto della penna", null, BUTTON, () -> Settings.stylusButton(c), v -> Settings.setStylusButton(c, v));
+        toggle("Torna alla penna dopo aver cancellato", "Dopo un tratto con la gomma riprende lo strumento precedente",
+                Settings.eraserReturns(c), v -> Settings.setEraserReturns(c, v));
+        toggle("Cursore sopra lo schermo", "Mostra la punta quando la penna è vicina allo schermo",
+                Settings.hoverCursor(c), v -> Settings.setHoverCursor(c, v));
+        toggle("Vibrazione", "Un leggero riscontro su gesti e azioni",
+                Settings.haptics(c), v -> Settings.setHaptics(c, v));
+
+        section("Forme");
+        toggle("Riconoscimento automatico", "Tieni ferma la penna alla fine del tratto per ottenere una forma pulita",
+                Settings.shapeAuto(c), v -> Settings.setShapeAuto(c, v));
+        number("Tempo di attesa", "Quanto tenere ferma la penna prima che la forma venga riconosciuta",
+                Settings.SHAPE_HOLD_MIN, Settings.SHAPE_HOLD_MAX, 50,
+                () -> Settings.shapeHoldMs(c), v -> Settings.setShapeHoldMs(c, v), v -> v + " ms");
+
+        section("Gesti");
+        toggle("Due dita per annullare, tre per ripetere", "Basta un tocco veloce sullo schermo",
+                Settings.gestureUndo(c), v -> Settings.setGestureUndo(c, v));
+
+        section("Pagine");
+        Row model = new Row("Modello predefinito", "Il foglio proposto per le nuove note");
+        model.setValue(Templates.name(Settings.defaultTemplate(c)));
+        model.setChevron();
+        model.setOnClickListener(v -> {
+            PaperPicker picker = new PaperPicker(this, Settings.defaultTemplate(c), Settings.defaultPaper(c), Settings.defaultSize(c), true);
+            ScrollView sv = new ScrollView(this);
+            sv.addView(picker);
+            new AlertDialog.Builder(this)
+                    .setTitle("Modello predefinito")
+                    .setView(sv)
+                    .setPositiveButton("Usa questo", (d, w) -> {
+                        Settings.setDefaultPaper(c, picker.template(), picker.paper(), picker.sizeIndex());
+                        model.setValue(Templates.name(picker.template()));
+                    })
+                    .setNegativeButton("Annulla", null)
+                    .show();
+        });
+        addRow(model);
+        toggle("Apertura rapida", "Le nuove note si aprono subito con il modello predefinito, senza scegliere",
+                Settings.quickNew(c), v -> Settings.setQuickNew(c, v));
+        toggle("Aggiungi pagine automaticamente", "Una nuova pagina quando scrivi in fondo all'ultima",
+                Settings.autoAddPages(c), v -> Settings.setAutoAddPages(c, v));
+        toggle("Scorrimento orizzontale per le nuove note", "Pagine affiancate invece che una sotto l'altra",
+                Settings.defaultHorizontal(c), v -> Settings.setDefaultHorizontal(c, v));
+
+        section("Registrazioni audio");
+        choice("Qualità", "Una qualità più alta occupa più spazio", QUALITY,
+                () -> Settings.audioQuality(c), v -> Settings.setAudioQuality(c, v));
+        toggle("Schermo sempre acceso durante la registrazione", null,
+                Settings.keepScreenOn(c), v -> Settings.setKeepScreenOn(c, v));
+        toggle("Segui l'inchiostro durante la riproduzione", "Mostra la pagina che si sta riascoltando",
+                Settings.playbackFollow(c), v -> Settings.setPlaybackFollow(c, v));
+
+        if (Ink.available(this)) {
+            section("Riconoscimento della scrittura");
+            Row download = new Row("Scarica il modello di lingua", MODEL_HINT);
+            choice("Lingua", null, LANG_NAMES, () -> langIndex(Settings.inkLanguage(c)), v -> {
+                if (Settings.INK_LANGUAGES[v].equals(Settings.inkLanguage(c))) return;
+                Settings.setInkLanguage(c, Settings.INK_LANGUAGES[v]);
+                if (!downloading) download.setSummary(MODEL_HINT);
+            });
+            toggle("Indicizza la scrittura per la ricerca", "Trova le note anche da quello che hai scritto a mano",
+                    Settings.indexing(c), v -> Settings.setIndexing(c, v));
+            addRow(download);
+            download.setOnClickListener(v -> {
+                if (downloading) return;
+                downloading = true;
+                download.setSummary("Scaricamento…");
+                Ink.ensureModel(this, ok -> {
+                    downloading = false;
+                    if (isDestroyed()) return;
+                    download.setSummary(ok ? "Pronto" : "Non riuscito, riprova");
+                });
+            });
+        }
+
+        section("Informazioni");
+        Row version = new Row("Versione", null);
+        version.setValue(versionName());
+        version.setClickable(false);
+        version.setForeground(null);
+        addRow(version);
+        TextView footer = Ui.text(this, "Tratto · appunti a mano", 13, Ui.FAINT);
+        footer.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        flp.topMargin = dp(20);
+        content.addView(footer, flp);
+    }
+
+    // =====================================================================
+    // sezioni e righe
+
+    private void section(String label) {
+        TextView t = Ui.text(this, label, 13, Ui.MUTED);
+        t.setTypeface(Ui.MEDIUM);
+        t.setPadding(dp(16), 0, dp(16), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = content.getChildCount() == 0 ? dp(16) : dp(28);
+        lp.bottomMargin = dp(8);
+        content.addView(t, lp);
+
+        card = new LinearLayout(this);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, 1, dp(12)));
+        card.setClipToOutline(true);
+        content.addView(card, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void addRow(Row r) {
+        if (card.getChildCount() > 0) {
+            View d = hairline();
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1);
+            lp.leftMargin = dp(16);
+            card.addView(d, lp);
+        }
+        card.addView(r, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+    }
+
+    private void toggle(String title, String summary, boolean value, Consumer<Boolean> onChange) {
+        Row r = new Row(title, summary);
+        Switch s = new Switch(this);
+        s.setChecked(value);
+        s.setClickable(false);
+        s.setFocusable(false);
+        s.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        int[][] states = {{android.R.attr.state_checked}, {}};
+        s.setThumbTintList(new ColorStateList(states, new int[]{Ui.ACCENT, Ui.dark ? 0xFFB8B8BE : 0xFFFAFAFA}));
+        s.setTrackTintList(new ColorStateList(states, new int[]{Ui.ACCENT, Ui.dark ? 0xFF5A5A62 : 0xFFB8B8BE}));
+        r.setControl(s);
+        r.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override
+            @SuppressWarnings("deprecation") // setChecked(int) esiste solo da API 36
+            public void onInitializeAccessibilityNodeInfo(View host, android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setCheckable(true);
+                info.setChecked(s.isChecked());
+                info.setClassName(Switch.class.getName());
+            }
+        });
+        r.setOnClickListener(v -> {
+            s.setChecked(!s.isChecked());
+            onChange.accept(s.isChecked());
+        });
+        addRow(r);
+    }
+
+    private void choice(String title, String summary, String[] items, IntSupplier get, IntConsumer set) {
+        Row r = new Row(title, summary);
+        attachChoice(r, items, get, set);
+    }
+
+    private void attachChoice(Row r, String[] items, IntSupplier get, IntConsumer set) {
+        r.setValue(items[get.getAsInt()]);
+        r.setChevron();
+        r.setOnClickListener(v -> new AlertDialog.Builder(this)
+                .setTitle(r.title.getText())
+                .setSingleChoiceItems(items, get.getAsInt(), (d, which) -> {
+                    d.dismiss();
+                    set.accept(which);
+                    r.setValue(items[get.getAsInt()]);
+                })
+                .setNegativeButton("Annulla", null)
+                .show());
+        addRow(r);
+    }
+
+    private void number(String title, String summary, int min, int max, int step,
+                        IntSupplier get, IntConsumer set, IntFunction<String> format) {
+        Row r = new Row(title, summary);
+        r.setValue(format.apply(get.getAsInt()));
+        r.setChevron();
+        r.setOnClickListener(v -> {
+            LinearLayout box = new LinearLayout(this);
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(24), dp(8), dp(24), 0);
+            TextView value = Ui.text(this, format.apply(get.getAsInt()), 28, Ui.INK);
+            value.setTypeface(Ui.MEDIUM);
+            value.setGravity(Gravity.CENTER_HORIZONTAL);
+            box.addView(value, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            SeekBar bar = new SeekBar(this);
+            bar.setMax((max - min) / step);
+            bar.setProgress((get.getAsInt() - min) / step);
+            bar.setProgressTintList(ColorStateList.valueOf(Ui.ACCENT));
+            bar.setThumbTintList(ColorStateList.valueOf(Ui.ACCENT));
+            LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT);
+            blp.topMargin = dp(12);
+            box.addView(bar, blp);
+            LinearLayout ends = new LinearLayout(this);
+            TextView lo = Ui.text(this, format.apply(min), 13, Ui.MUTED);
+            TextView hi = Ui.text(this, format.apply(max), 13, Ui.MUTED);
+            hi.setGravity(Gravity.END);
+            ends.addView(lo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            ends.addView(hi, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            ends.setPadding(dp(16), dp(4), dp(16), 0);
+            box.addView(ends);
+            bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override public void onProgressChanged(SeekBar s, int p, boolean user) { value.setText(format.apply(min + p * step)); }
+                @Override public void onStartTrackingTouch(SeekBar s) {}
+                @Override public void onStopTrackingTouch(SeekBar s) {}
+            });
+            new AlertDialog.Builder(this)
+                    .setTitle(title)
+                    .setView(box)
+                    .setPositiveButton("Fatto", (d, w) -> {
+                        set.accept(min + bar.getProgress() * step);
+                        r.setValue(format.apply(get.getAsInt()));
+                    })
+                    .setNegativeButton("Annulla", null)
+                    .show();
+        });
+        addRow(r);
+    }
+
+    /** Riga: titolo, descrizione facoltativa e controllo a destra. */
+    private final class Row extends LinearLayout {
+        final TextView title;
+        final TextView summary;
+        private TextView value;
+        private final LinearLayout right;
+
+        Row(String t, String s) {
+            super(SettingsActivity.this);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            setMinimumHeight(dp(56));
+            setPadding(dp(16), dp(10), dp(12), dp(10));
+            setClickable(true);
+            setFocusable(true);
+            GradientDrawable mask = new GradientDrawable();
+            mask.setColor(0xFFFFFFFF);
+            setForeground(new RippleDrawable(ColorStateList.valueOf(Ui.dark ? 0x29FFFFFF : 0x1F000000), null, mask));
+
+            LinearLayout texts = new LinearLayout(getContext());
+            texts.setOrientation(VERTICAL);
+            title = Ui.text(getContext(), t, 16, Ui.INK);
+            texts.addView(title);
+            summary = Ui.text(getContext(), s == null ? "" : s, 13, Ui.MUTED);
+            summary.setPadding(0, dp(2), 0, 0);
+            summary.setVisibility(s == null ? GONE : VISIBLE);
+            texts.addView(summary);
+            addView(texts, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            right = new LinearLayout(getContext());
+            right.setOrientation(HORIZONTAL);
+            right.setGravity(Gravity.CENTER_VERTICAL);
+            LayoutParams rlp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.leftMargin = dp(16);
+            addView(right, rlp);
+        }
+
+        void setSummary(String s) {
+            summary.setText(s);
+            summary.setVisibility(s == null ? GONE : VISIBLE);
+        }
+
+        void setValue(String s) {
+            if (value == null) {
+                value = Ui.text(getContext(), "", 14, Ui.MUTED);
+                value.setSingleLine(true);
+                value.setEllipsize(TextUtils.TruncateAt.END);
+                value.setMaxWidth(dp(200));
+                right.addView(value, 0);
+            }
+            value.setText(s);
+        }
+
+        void setChevron() {
+            View chev = new Glyph(getContext(), "chevron_right", Ui.FAINT);
+            LayoutParams lp = new LayoutParams(dp(20), dp(20));
+            lp.leftMargin = dp(4);
+            right.addView(chev, lp);
+        }
+
+        void setControl(View v) {
+            right.addView(v);
+        }
+
+        /** Disattiva (e attenua) la riga quando dipende da un'altra impostazione spenta. */
+        void setAvailable(boolean on) {
+            setEnabled(on);
+            setClickable(on);
+            setAlpha(on ? 1f : 0.4f);
+        }
+    }
+
+    /** Piccola icona disegnata da {@link Icons}. */
+    private static final class Glyph extends View {
+        private final String name;
+        private final int color;
+        private final RectF box = new RectF();
+
+        Glyph(Context c, String name, int color) {
+            super(c);
+            this.name = name;
+            this.color = color;
+            setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);
+        }
+
+        @Override
+        protected void onDraw(Canvas canvas) {
+            box.set(0, 0, getWidth(), getHeight());
+            Icons.draw(canvas, name, box, color);
+        }
+    }
+
+    // =====================================================================
+    // varie
+
+    private View hairline() {
+        View v = new View(this);
+        v.setBackgroundColor(Ui.LINE);
+        return v;
+    }
+
+    private static int langIndex(String tag) {
+        for (int i = 0; i < Settings.INK_LANGUAGES.length; i++) if (Settings.INK_LANGUAGES[i].equals(tag)) return i;
+        return 0;
+    }
+
+    @SuppressWarnings("deprecation")
+    private String versionName() {
+        try {
+            String v = getPackageManager().getPackageInfo(getPackageName(), 0).versionName;
+            return v == null ? "" : v;
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    private int dp(float v) { return Ui.dp(this, v); }
+}
