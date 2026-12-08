@@ -118,6 +118,7 @@ public class SettingsActivity extends Activity {
         final Context c = this;
 
         // per primo: rivedere le note di ogni versione (la finestra all'avvio compare una volta sola)
+        section("Novità");
         Row news = new Row("Note della patch", "Cosa è cambiato in ogni versione di Tratto");
         news.setValue(versionName());
         news.setOnClickListener(v -> WhatsNew.showAll(this));

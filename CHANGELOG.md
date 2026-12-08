@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.5
+
+#### Correzioni
+- Aprendo le impostazioni l'app si chiudeva: ora si aprono normalmente, con «Note della patch» in cima.
+
 ## 0.9.4
 
 #### Modifiche
