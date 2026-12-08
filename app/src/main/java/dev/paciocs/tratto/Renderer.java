@@ -24,6 +24,21 @@ public final class Renderer {
     private static final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint stroke = new Paint(Paint.ANTI_ALIAS_FLAG);
     private static final Paint bmp = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    /**
+     * Pagine scure in modalità scura: la pagina intera passa per il filtro che inverte i colori, e le
+     * foto sarebbero in negativo. Allora si disegnano già col filtro opposto, così le due inversioni si
+     * annullano e la foto resta com'è. Va impostato (dentro synchronized su Renderer) solo attorno al
+     * disegno di una pagina invertita.
+     */
+    public static boolean invertImages;
+    private static final Paint bmpInv = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
+    static {
+        bmpInv.setColorFilter(new android.graphics.ColorMatrixColorFilter(new float[]{
+                0.66744f, -1.66279f, -0.16744f, 0, 290.21860f,
+                -0.49535f, -0.50000f, -0.16744f, 0, 290.21860f,
+                -0.49535f, -1.66279f, 0.99535f, 0, 287.89302f,
+                0, 0, 0, 1, 0}));
+    }
     private static Bitmap pencilTex, chalkTex, paperTex;
 
     static {
@@ -142,7 +157,7 @@ public final class Renderer {
     public static synchronized void drawImage(Canvas c, ImageItem im, Images images) {
         Bitmap b = images == null ? null : images.get(im.file);
         RectF r = im.bounds();
-        if (b != null) c.drawBitmap(b, null, r, bmp);
+        if (b != null) c.drawBitmap(b, null, r, invertImages ? bmpInv : bmp);
         else {
             fill.setShader(null);
             fill.setColor(0x22000000);

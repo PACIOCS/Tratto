@@ -2679,7 +2679,13 @@ public class EditorActivity extends Activity implements CanvasView.Host {
                     float s = tw / p.w;
                     c.scale(s, s);
                     Bitmap pb = (p.pdfIndex >= 0 && r != null) ? PdfTools.renderPdfPage(r, p.pdfIndex, tw * 2) : null;
-                    synchronized (p) { Renderer.drawPage(c, p, pb, f -> PdfTools.loadImage(note.file(f), 256), null); }
+                    synchronized (p) {
+                        synchronized (Renderer.class) {
+                            Renderer.invertImages = invP;
+                            try { Renderer.drawPage(c, p, pb, f -> PdfTools.loadImage(note.file(f), 256), null); }
+                            finally { Renderer.invertImages = false; }
+                        }
+                    }
                     runOnUiThread(() -> iv.setImageBitmap(b));
                 } catch (Throwable t) { t.printStackTrace(); }
             });

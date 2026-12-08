@@ -13,6 +13,7 @@
 - **Pannello degli strumenti largo quanto serve:** la larghezza la decidono gli strumenti; le opzioni non lo allargano più fino ai bordi. Sugli schermi stretti strumenti, colori e spessori vanno a capo invece di scorrere.
 - **Adattamento a ogni schermo:** ruotando il tablet o usando l'app in una finestra affiancata, il pannello degli strumenti si risistema da solo. Le barre di selezione mostrano sempre tutti i pulsanti: nella libreria passano alle sole icone se il testo non ci sta, nell'editor vanno a capo.
 - **Note della patch:** le ultime tre versioni sono quelle attuali, le precedenti sono segnate come obsolete.
+- **Foto coi colori veri sulle pagine scure:** con «Pagine scure in modalità scura» le immagini non diventano più negative, né sulla pagina né nella lente o nell'elenco delle pagine.
 - Tolte le penne preferite.
 
 ## 0.9.7

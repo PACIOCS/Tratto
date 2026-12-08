@@ -367,7 +367,15 @@ public class CanvasView extends View {
         RenderNode node;
         int version = -1, faded = -1;
         Bitmap pdfUsed;
-        boolean playbackOn;
+        boolean playbackOn, inverted;
+    }
+
+    /** Disegna con le foto corrette per la pagina invertita (vedi Renderer.invertImages). */
+    private void withImages(boolean inv, Runnable draw) {
+        synchronized (Renderer.class) {
+            Renderer.invertImages = inv;
+            try { draw.run(); } finally { Renderer.invertImages = false; }
+        }
     }
 
     private final WeakHashMap<Page, PageCache> caches = new WeakHashMap<>();
@@ -859,7 +867,7 @@ public class CanvasView extends View {
                 int wl = inverted(p) ? canvas.saveLayer(vis, invertPaint) : -1;
                 drawWhiteboardBackground(canvas, p, vis);
                 if (hw) canvas.drawRenderNode(nodeFor(p));
-                else Renderer.drawItems(canvas, p, images, playbackOn() ? playback : null);
+                else withImages(wl >= 0, () -> Renderer.drawItems(canvas, p, images, playbackOn() ? playback : null));
                 if (live != null && inkPage == i) drawLive(canvas);
                 if (zoomBoxOn && zoomPage == i) {
                     pZoom.setStrokeWidth(2 * density / scale);
@@ -882,7 +890,8 @@ public class CanvasView extends View {
                 RenderNode node = nodeFor(p);
                 canvas.drawRenderNode(node);
             } else {
-                Renderer.drawPage(canvas, p, pdfFor(p), images, playbackOn() ? playback : null);
+                boolean inv = layer >= 0;
+                withImages(inv, () -> Renderer.drawPage(canvas, p, pdfFor(p), images, playbackOn() ? playback : null));
             }
             if (live != null && inkPage == i) {
                 canvas.save();
@@ -1039,12 +1048,16 @@ public class CanvasView extends View {
         int faded = pbOn ? countFaded(p) : -1;
         // hasDisplayList: Android libera il contenuto delle RenderNode che escono dallo schermo,
         // e senza ridisegnarle le pagine tornavano vuote (nere in modalità scura) finché non ci si scriveva
-        if (c.version != p.version || c.pdfUsed != pdfBmp || c.playbackOn != pbOn || c.faded != faded || !c.node.hasDisplayList()) {
+        if (c.version != p.version || c.pdfUsed != pdfBmp || c.playbackOn != pbOn || c.faded != faded || c.inverted != inverted(p) || !c.node.hasDisplayList()) {
             c.node.setPosition(0, 0, (int) Math.ceil(p.w), (int) Math.ceil(p.h));
             RecordingCanvas rc = c.node.beginRecording();
-            if (note.whiteboard) Renderer.drawItems(rc, p, images, pbOn ? playback : null);
-            else Renderer.drawPage(rc, p, pdfBmp, images, pbOn ? playback : null);
+            final Bitmap pdfB = pdfBmp;
+            withImages(inverted(p), () -> {
+                if (note.whiteboard) Renderer.drawItems(rc, p, images, pbOn ? playback : null);
+                else Renderer.drawPage(rc, p, pdfB, images, pbOn ? playback : null);
+            });
             c.node.endRecording();
+            c.inverted = inverted(p);
             c.version = p.version;
             c.pdfUsed = pdfBmp;
             c.playbackOn = pbOn;
@@ -1066,12 +1079,12 @@ public class CanvasView extends View {
             Rect cb = canvas.getClipBounds();
             drawWhiteboardBackground(canvas, p, new RectF(cb));
             if (canvas.isHardwareAccelerated()) canvas.drawRenderNode(nodeFor(p));
-            else Renderer.drawItems(canvas, p, images, null);
+            else withImages(inverted(p), () -> Renderer.drawItems(canvas, p, images, null));
             if (live != null && inkPage == i) drawLive(canvas);
             return;
         }
         if (canvas.isHardwareAccelerated()) canvas.drawRenderNode(nodeFor(p));
-        else Renderer.drawPage(canvas, p, pdfFor(p), images, null);
+        else withImages(inverted(p), () -> Renderer.drawPage(canvas, p, pdfFor(p), images, null));
         if (live != null && inkPage == i) drawLive(canvas);
     }
 
