@@ -21,8 +21,8 @@ import java.util.List;
 
 /**
  * Backup automatico delle note nella cartella "Tratto" di Google Drive.
- * Ogni nota è un file "&lt;titolo&gt;.tratto" (zip nel formato del backup, ripristinabile), con l'id della nota
- * nelle appProperties; a richiesta anche un PDF leggibile in "Tratto/PDF". Si caricano solo le note cambiate.
+ * In «Tratto» c'è il PDF leggibile di ogni nota; in «Tratto/Backup» il file "&lt;titolo&gt;.tratto" (zip nel formato
+ * del backup, ripristinabile), con l'id della nota nelle appProperties. Si caricano solo le note cambiate.
  * Le note eliminate dal tablet restano su Drive (è un backup, non una sincronizzazione).
  */
 public final class DriveBackup {
@@ -52,11 +52,6 @@ public final class DriveBackup {
     public static void setConfigured(Context c) { p(c).edit().putBoolean("drive_configured", true).apply(); }
     public static boolean wifiOnly(Context c) { return p(c).getBoolean("drive_wifi", false); }
     public static void setWifiOnly(Context c, boolean v) { p(c).edit().putBoolean("drive_wifi", v).apply(); schedule(c, false); }
-    public static boolean withPdf(Context c) { return p(c).getBoolean("drive_pdf", false); }
-    public static void setWithPdf(Context c, boolean v) {
-        p(c).edit().putBoolean("drive_pdf", v).apply();
-        if (v) state(c).edit().clear().apply(); // al prossimo giro carica anche i PDF di tutte le note
-    }
     public static long lastRun(Context c) { return p(c).getLong("drive_last", 0); }
     public static String lastError(Context c) { return p(c).getString("drive_error", ""); }
 
@@ -67,7 +62,7 @@ public final class DriveBackup {
     }
 
     public static void disconnect(Context c) {
-        p(c).edit().remove("drive_email").remove("drive_folder").remove("drive_pdf_folder").remove("drive_error").apply();
+        p(c).edit().remove("drive_email").remove("drive_folder").remove("drive_pdf_folder").remove("drive_backup_folder").remove("drive_error").apply();
         state(c).edit().clear().apply();
         JobScheduler js = c.getSystemService(JobScheduler.class);
         if (js != null) { js.cancel(JOB_SOON); js.cancel(JOB_DAILY); }
@@ -157,13 +152,34 @@ public final class DriveBackup {
         return id;
     }
 
-    private static String pdfFolderId(Context c, String token, String parent) throws IOException {
-        String id = p(c).getString("drive_pdf_folder", "");
+    /** «Tratto/Backup»: i file .tratto per il ripristino, fuori dalla vista. */
+    private static String backupFolderId(Context c, String token, String parent) throws IOException {
+        String id = p(c).getString("drive_backup_folder", "");
         if (id.isEmpty()) {
-            id = Drive.folder(token, "PDF", parent);
-            p(c).edit().putString("drive_pdf_folder", id).apply();
+            id = Drive.folder(token, "Backup", parent);
+            p(c).edit().putString("drive_backup_folder", id).apply();
         }
         return id;
+    }
+
+    /**
+     * Disposizione della 0.7 (.tratto in «Tratto», PDF facoltativi in «Tratto/PDF») → quella attuale
+     * (PDF in «Tratto», .tratto in «Tratto/Backup»): sposta i file già caricati, senza ricaricarli.
+     */
+    private static void migrateLayout(Context c, String token, String folder, String backup) throws IOException {
+        if (p(c).getInt("drive_layout", 1) >= 2) return;
+        for (Drive.RemoteFile f : Drive.list(token, folder))
+            if ("note".equals(f.props.optString("kind"))) Drive.move(token, f.id, backup, folder);
+        String oldPdf = p(c).getString("drive_pdf_folder", "");
+        if (!oldPdf.isEmpty()) {
+            try {
+                for (Drive.RemoteFile f : Drive.list(token, oldPdf)) Drive.move(token, f.id, folder, oldPdf);
+                Drive.delete(token, oldPdf);
+            } catch (Net.HttpError e) {
+                if (e.code != 404) throw e;
+            }
+        }
+        p(c).edit().putInt("drive_layout", 2).remove("drive_pdf_folder").apply();
     }
 
     private static int runLocked(Context c, Progress progress) throws Exception {
@@ -171,7 +187,6 @@ public final class DriveBackup {
         NoteStore store = new NoteStore(c);
         ArrayList<Note> notes = store.listNotes();
         SharedPreferences st = state(c);
-        boolean pdf = withPdf(c);
         String folder;
         try {
             folder = folderId(c, token);
@@ -179,10 +194,21 @@ public final class DriveBackup {
             Drive.list(token, folder);
         } catch (Net.HttpError e) {
             if (e.code != 404) throw e;
-            p(c).edit().remove("drive_folder").remove("drive_pdf_folder").apply();
+            p(c).edit().remove("drive_folder").remove("drive_backup_folder").remove("drive_pdf_folder").putInt("drive_layout", 2).apply();
             st.edit().clear().apply();
             folder = folderId(c, token);
         }
+        String backup;
+        try {
+            backup = backupFolderId(c, token, folder);
+            Drive.list(token, backup);
+        } catch (Net.HttpError e) {
+            if (e.code != 404) throw e;
+            p(c).edit().remove("drive_backup_folder").apply();
+            backup = backupFolderId(c, token, folder);
+        }
+        if (progress != null) progress.on("Preparo la cartella su Drive…");
+        migrateLayout(c, token, folder, backup);
         int done = 0;
         File tmp = new File(c.getCacheDir(), "drive-up");
         tmp.mkdirs();
@@ -193,25 +219,25 @@ public final class DriveBackup {
             String fileId = s.length > 0 && !s[0].isEmpty() ? s[0] : null;
             long upMod = s.length > 1 && !s[1].isEmpty() ? Long.parseLong(s[1]) : -1;
             String pdfId = s.length > 2 && !s[2].isEmpty() ? s[2] : null;
-            if (upMod == n.modified && (!pdf || pdfId != null)) continue;
+            if (upMod == n.modified && pdfId != null) continue;
             if (progress != null) progress.on("Carico «" + n.title + "» (" + (i + 1) + "/" + notes.size() + ")");
             String name = safe(n.title);
+            // PDF leggibile, in vista nella cartella «Tratto»
+            File pf = new File(tmp, n.id + ".pdf");
+            try (OutputStream os = new FileOutputStream(pf)) {
+                Note full = store.load(n.id);
+                PdfTools.exportPdf(c, full, os);
+            }
+            JSONObject pp = Gemini.obj("noteId", n.id, "kind", "pdf");
+            pdfId = uploadOrCreate(token, folder, pdfId, name + ".pdf", "application/pdf", pp, pf);
+            pf.delete();
+            // backup completo per il ripristino, in «Tratto/Backup»
             JSONObject props = Gemini.obj("noteId", n.id, "modified", String.valueOf(n.modified), "kind", "note");
             File zip = new File(tmp, n.id + ".tratto");
             try (OutputStream os = new FileOutputStream(zip)) { BackupTools.exportNote(c, n.dir, os); }
-            fileId = uploadOrCreate(token, folder, fileId, name + ".tratto", "application/zip", props, zip);
+            fileId = uploadOrCreate(token, backup, fileId, name + ".tratto", "application/zip", props, zip);
             zip.delete();
-            if (pdf) {
-                File pf = new File(tmp, n.id + ".pdf");
-                try (OutputStream os = new FileOutputStream(pf)) {
-                    Note full = store.load(n.id);
-                    PdfTools.exportPdf(c, full, os);
-                }
-                JSONObject pp = Gemini.obj("noteId", n.id, "kind", "pdf");
-                pdfId = uploadOrCreate(token, pdfFolderId(c, token, folder), pdfId, name + ".pdf", "application/pdf", pp, pf);
-                pf.delete();
-            }
-            st.edit().putString(n.id, fileId + "|" + n.modified + "|" + (pdfId == null ? "" : pdfId)).apply();
+            st.edit().putString(n.id, fileId + "|" + n.modified + "|" + pdfId).apply();
             done++;
         }
         return done;
@@ -245,8 +271,13 @@ public final class DriveBackup {
         HashSet<String> local = new HashSet<>();
         for (Note n : new NoteStore(c).listNotes()) local.add(n.id);
         ArrayList<Backup> out = new ArrayList<>();
-        for (Drive.RemoteFile f : Drive.list(token, folderId(c, token))) {
-            if (!"note".equals(f.props.optString("kind"))) continue;
+        String folder = folderId(c, token);
+        ArrayList<Drive.RemoteFile> files = new ArrayList<>(Drive.list(token, folder));
+        try { files.addAll(Drive.list(token, backupFolderId(c, token, folder))); }
+        catch (Net.HttpError e) { if (e.code != 404) throw e; }
+        HashSet<String> seen = new HashSet<>();
+        for (Drive.RemoteFile f : files) {
+            if (!"note".equals(f.props.optString("kind")) || !seen.add(f.id)) continue;
             Backup b = new Backup();
             b.fileId = f.id;
             b.name = f.name.endsWith(".tratto") ? f.name.substring(0, f.name.length() - 7) : f.name;

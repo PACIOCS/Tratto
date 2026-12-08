@@ -275,7 +275,7 @@ public class SettingsActivity extends Activity {
             acc.setClickable(false);
             acc.setForeground(null);
             addRow(acc);
-            String opts = DriveBackup.MODE_NAMES[DriveBackup.mode(c)] + " · " + (DriveBackup.withPdf(c) ? "note e PDF" : "solo note")
+            String opts = DriveBackup.MODE_NAMES[DriveBackup.mode(c)]
                     + (DriveBackup.wifiOnly(c) ? " · solo Wi‑Fi" : "");
             Row o = new Row("Opzioni di backup", opts);
             o.setChevron();

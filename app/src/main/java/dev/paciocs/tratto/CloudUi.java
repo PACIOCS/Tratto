@@ -89,7 +89,6 @@ public final class CloudUi {
     /** Opzioni di backup: quando, cosa caricare, con quale rete. first = mostrata subito dopo il collegamento. */
     public static void driveOptions(Activity a, boolean first, Runnable after) {
         final int[] mode = {DriveBackup.mode(a)};
-        final boolean[] pdf = {DriveBackup.withPdf(a)};
         final boolean[] wifi = {DriveBackup.wifiOnly(a)};
         LinearLayout box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -98,7 +97,8 @@ public final class CloudUi {
         build[0] = () -> {
             box.removeAllViews();
             if (first) {
-                TextView t = Ui.text(a, "Tratto salverà le note nella cartella «Tratto» del tuo Drive. Scegli come:", 14, Ui.MUTED);
+                TextView t = Ui.text(a, "Nella cartella «Tratto» del tuo Drive troverai il PDF di ogni nota, da aprire ovunque; "
+                        + "in «Tratto/Backup» i file per ripristinarle in Tratto. Scegli come:", 14, Ui.MUTED);
                 t.setPadding(dp(a, 12), 0, dp(a, 12), dp(a, 4));
                 box.addView(t);
             }
@@ -107,9 +107,6 @@ public final class CloudUi {
                 final int m = i;
                 box.addView(choiceRow(a, DriveBackup.MODE_NAMES[i], DriveBackup.MODE_HINTS[i], mode[0] == i, () -> { mode[0] = m; build[0].run(); }));
             }
-            box.addView(heading(a, "Cosa caricare"));
-            box.addView(choiceRow(a, "Solo le note di Tratto", "File .tratto che si ripristinano con tutto: pagine, audio, PDF", !pdf[0], () -> { pdf[0] = false; build[0].run(); }));
-            box.addView(choiceRow(a, "Note e PDF leggibili", "In più un PDF di ogni nota in «Tratto/PDF», da aprire ovunque", pdf[0], () -> { pdf[0] = true; build[0].run(); }));
             box.addView(heading(a, "Rete"));
             box.addView(choiceRow(a, "Qualsiasi connessione", null, !wifi[0], () -> { wifi[0] = false; build[0].run(); }));
             box.addView(choiceRow(a, "Solo con Wi‑Fi", "Non usa i dati mobili", wifi[0], () -> { wifi[0] = true; build[0].run(); }));
@@ -122,7 +119,6 @@ public final class CloudUi {
                 .setView(sv)
                 .setCancelable(!first)
                 .setPositiveButton(first ? "Inizia il backup" : "Salva", (d, w) -> {
-                    DriveBackup.setWithPdf(a, pdf[0]);
                     DriveBackup.setWifiOnly(a, wifi[0]);
                     DriveBackup.setMode(a, mode[0]);
                     DriveBackup.setConfigured(a);

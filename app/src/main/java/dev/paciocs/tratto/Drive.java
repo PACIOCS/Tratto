@@ -172,6 +172,12 @@ public final class Drive {
         }
     }
 
+    /** Sposta un file da una cartella all'altra (senza ricaricarne il contenuto). */
+    public static void move(String token, String id, String toParent, String fromParent) throws IOException {
+        Net.json(API + "files/" + id + "?fields=id&addParents=" + Net.enc(toParent) + "&removeParents=" + Net.enc(fromParent),
+                "PATCH", auth(token), new JSONObject());
+    }
+
     public static void delete(String token, String id) throws IOException {
         Net.request(API + "files/" + id, "DELETE", auth(token), null, null);
     }

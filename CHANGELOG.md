@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.8
+
+#### Modifiche
+- **Google Drive più leggibile:** nella cartella «Tratto» ora c'è il PDF di ogni nota, con anteprima e apribile ovunque; i file .tratto per il ripristino stanno in «Tratto/Backup». Al primo backup i file già caricati vengono spostati da soli. La scelta "cosa caricare" non serve più ed è stata tolta.
+
 ## 0.7
 
 #### Novità
