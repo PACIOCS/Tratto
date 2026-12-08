@@ -10,8 +10,8 @@ android {
         applicationId = 'dev.paciocs.tratto'
         minSdk = 29
         targetSdk = 36
-        versionCode = 6
-        versionName = '0.6'
+        versionCode = 7
+        versionName = '0.7'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
     }
 
@@ -31,4 +31,6 @@ android {
 dependencies {
     implementation 'com.google.mlkit:digital-ink-recognition:19.0.0'
     implementation 'com.google.android.gms:play-services-mlkit-document-scanner:16.0.0'
+    // accesso a Google Drive (permesso drive.file: solo i file creati da Tratto)
+    implementation 'com.google.android.gms:play-services-auth:22.0.0'
 }

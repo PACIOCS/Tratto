@@ -543,6 +543,42 @@ public final class Icons {
                 c.drawCircle(12f, 12f, 6.5f, FILL);
                 break;
 
+            case "sparkle": {
+                // stella a quattro punte con i lati incurvati, più una piccola in alto a destra
+                P.reset();
+                float cx = 10.5f, cy = 13f, r = 8f, k = 1.6f;
+                P.moveTo(cx, cy - r);
+                P.quadTo(cx + k, cy - k, cx + r, cy);
+                P.quadTo(cx + k, cy + k, cx, cy + r);
+                P.quadTo(cx - k, cy + k, cx - r, cy);
+                P.quadTo(cx - k, cy - k, cx, cy - r);
+                P.close();
+                c.drawPath(P, STROKE);
+                P.reset();
+                float sx = 18.5f, sy = 5f, s = 3f, q = 0.6f;
+                P.moveTo(sx, sy - s);
+                P.quadTo(sx + q, sy - q, sx + s, sy);
+                P.quadTo(sx + q, sy + q, sx, sy + s);
+                P.quadTo(sx - q, sy + q, sx - s, sy);
+                P.quadTo(sx - q, sy - q, sx, sy - s);
+                P.close();
+                FILL.setStrokeWidth(1f);
+                c.drawPath(P, FILL);
+                break;
+            }
+
+            case "bring_front":
+                rrect(c, 3.5f, 3.5f, 13.5f, 13.5f, 1.5f);
+                R.set(10.5f, 10.5f, 20.5f, 20.5f);
+                c.drawRoundRect(R, 1.5f, 1.5f, FILL);
+                break;
+
+            case "send_back":
+                R.set(3.5f, 3.5f, 13.5f, 13.5f);
+                c.drawRoundRect(R, 1.5f, 1.5f, FILL);
+                rrect(c, 10.5f, 10.5f, 20.5f, 20.5f, 1.5f);
+                break;
+
             default:
                 break;
         }

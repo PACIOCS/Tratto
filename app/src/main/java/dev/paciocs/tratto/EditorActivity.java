@@ -36,7 +36,6 @@ import android.widget.FrameLayout;
 import android.widget.GridLayout;
 import android.widget.HorizontalScrollView;
 import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.PopupWindow;
 import android.widget.ScrollView;
 import android.widget.SeekBar;
@@ -72,7 +71,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
 
     // barre
     private TextView titleView, pageIndicator, recLabel;
-    private IconButton bUndo, bRedo, bMic, bPlay, bZoom;
+    private IconButton bUndo, bRedo;
     private final IconButton[] toolButtons = new IconButton[7];
     private IconButton bShapes, bFav;
     private LinearLayout swatchRow, widthRow;
@@ -170,6 +169,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         if (recorder != null) stopRecording();
         if (player != null && player.isPlaying()) player.pause();
         saveNow(true);
+        if (changedForBackup && DriveBackup.connected(this)) { DriveBackup.schedule(this, true); changedForBackup = false; }
         saveToolPrefs();
         if (note != null && note.pages != null) {
             try {
@@ -222,6 +222,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         });
 
         root.addView(buildTopBar());
+        root.addView(buildOptionsPanel());
         root.addView(divider());
         playerBar = buildPlayerBar();
         playerBar.setVisibility(View.GONE);
@@ -230,7 +231,6 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         stage = new FrameLayout(this);
         canvas = new CanvasView(this);
         stage.addView(canvas, new FrameLayout.LayoutParams(-1, -1));
-        buildNotch();
 
         pageIndicator = Ui.text(this, "1 / 1", 13, Ui.MUTED);
         pageIndicator.setTypeface(Typeface.MONOSPACE);
@@ -322,82 +322,117 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         return b;
     }
 
+    // ----------------------------------------------------------------- barra superiore: solo strumenti e menu
+
+    /** Fascia delle opzioni dello strumento, sotto la barra; si apre e si chiude toccando lo strumento attivo. */
+    private LinearLayout toolStrip, optionsPanel, optionsBar;
+    private boolean optionsOpen;
+    private int optionsPage = -1;
+
+    private boolean narrowScreen() { return getResources().getConfiguration().screenWidthDp < 600; }
+
     private View buildTopBar() {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(6), dp(2), dp(6), dp(2));
-        bar.setMinimumHeight(dp(52));
+        bar.setPadding(dp(4), dp(4), dp(4), dp(4));
+        bar.setMinimumHeight(dp(56));
 
-        bar.addView(icon("back", v -> finish()));
-        titleView = Ui.text(this, note.title, 17, Ui.INK);
+        IconButton back = icon("back", v -> finish());
+        back.setContentDescription("Indietro");
+        bar.addView(back);
+        titleView = Ui.text(this, note.title, 15, Ui.INK);
         titleView.setTypeface(Ui.MEDIUM);
         titleView.setSingleLine(true);
         titleView.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        titleView.setPadding(dp(8), dp(6), dp(8), dp(6));
+        titleView.setMaxWidth(dp(narrowScreen() ? 96 : 200));
+        titleView.setPadding(dp(4), dp(8), dp(8), dp(8));
         titleView.setOnClickListener(v -> Ui.prompt(this, "Rinomina nota", note.title, "Rinomina", s -> {
             if (s.isEmpty()) return;
             note.title = s;
             titleView.setText(s);
             markDirty();
         }));
-        LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
-        bar.addView(titleView, tl);
+        bar.addView(titleView);
 
-        recLabel = Ui.text(this, "", 14, Ui.RECORD);
+        // registrazione in corso: piccola etichetta col tempo, toccandola si ferma
+        recLabel = Ui.text(this, "", 13, Ui.RECORD);
         recLabel.setTypeface(Typeface.MONOSPACE);
-        recLabel.setPadding(dp(8), 0, dp(8), 0);
-        recLabel.setCompoundDrawablePadding(dp(8));
+        recLabel.setGravity(Gravity.CENTER_VERTICAL);
+        recLabel.setPadding(dp(8), 0, dp(12), 0);
+        recLabel.setCompoundDrawablePadding(dp(4));
         recLabel.setCompoundDrawablesRelative(iconDrawable("record_dot", Ui.RECORD, dp(12)), null, null, null);
+        recLabel.setBackground(Ui.outline(Ui.SURFACE, Ui.RECORD, Math.max(1, dp(1)), dp(16)));
+        recLabel.setContentDescription("Registrazione in corso, tocca per fermarla");
+        recLabel.setOnClickListener(v -> toggleRecording());
         recLabel.setVisibility(View.GONE);
-        bar.addView(recLabel);
+        LinearLayout.LayoutParams rl = new LinearLayout.LayoutParams(-2, dp(32));
+        rl.setMargins(dp(4), 0, dp(4), 0);
+        bar.addView(recLabel, rl);
 
-        bUndo = icon("undo", v -> canvas.undo());
-        bRedo = icon("redo", v -> canvas.redo());
-        bar.addView(bUndo);
-        bar.addView(bRedo);
-        bar.addView(space(6));
-        bMic = icon("mic", v -> toggleRecording());
-        bar.addView(bMic);
-        bPlay = icon("play", v -> togglePlayerBar());
-        bar.addView(bPlay);
-        bar.addView(space(6));
-        bZoom = icon("zoom", v -> toggleZoomPanel());
-        bar.addView(bZoom);
-        IconButton bPages = icon("pages", v -> showPageManager());
-        if (note.whiteboard) bPages.setVisibility(View.GONE);
-        bar.addView(bPages);
-        bar.addView(icon("paper", v -> showPaperDialog()));
-        bar.addView(icon("share", this::showExportMenu));
-        bar.addView(icon("more", this::showMoreMenu));
+        // dock degli strumenti, centrata nello spazio libero; sugli schermi stretti scorre
+        toolStrip = buildToolStrip();
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setFillViewport(true);
+        hs.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        hs.addView(toolStrip, new ViewGroup.LayoutParams(-2, -2));
+        bar.addView(hs, new LinearLayout.LayoutParams(0, -2, 1f));
+
+        IconButton more = icon("more", this::showMoreMenu);
+        more.setContentDescription("Altre funzioni");
+        bar.addView(more);
         return bar;
+    }
+
+    private View dockSep() {
+        View sep = new View(this);
+        sep.setBackgroundColor(Ui.LINE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(28));
+        lp.setMargins(dp(8), 0, dp(8), 0);
+        sep.setLayoutParams(lp);
+        return sep;
     }
 
     private LinearLayout buildToolStrip() {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER);
-        bar.setPadding(dp(4), dp(4), dp(4), dp(4));
+
+        bUndo = icon("undo", v -> canvas.undo());
+        bUndo.setContentDescription("Annulla");
+        bRedo = icon("redo", v -> canvas.redo());
+        bRedo.setContentDescription("Ripeti");
+        bar.addView(bUndo);
+        bar.addView(bRedo);
+        bar.addView(dockSep());
 
         String[] names = {"pen", "highlighter", "eraser", "lasso", "text", "laser"};
+        String[] labels = {"Penna", "Evidenziatore", "Gomma", "Lazo", "Testo", "Puntatore laser"};
         int[] tools = {CanvasView.TOOL_PEN, CanvasView.TOOL_HIGHLIGHTER, CanvasView.TOOL_ERASER, CanvasView.TOOL_LASSO,
                 CanvasView.TOOL_TEXT, CanvasView.TOOL_LASER};
         for (int i = 0; i < names.length; i++) {
             final int t = tools[i];
+            // strumento già attivo: apre o chiude le sue opzioni sotto la barra
             IconButton b = icon(names[i], v -> {
-                if (canvas.tool == t) showToolOptions(t, v); else selectTool(t);
+                if (canvas.tool == t) setOptionsOpen(!optionsOpen); else selectTool(t);
             });
-            b.setOnLongClickListener(v -> { selectTool(t); showToolOptions(t, v); return true; });
+            b.setOnLongClickListener(v -> { selectTool(t); setOptionsOpen(true); return true; });
+            b.setContentDescription(labels[i]);
             toolButtons[t] = b;
             bar.addView(b);
         }
-        bar.addView(icon("image", this::showInsertMenu));
+        IconButton insert = icon("image", this::showInsertMenu);
+        insert.setContentDescription("Inserisci immagine");
+        bar.addView(insert);
         bShapes = icon("shapes", v -> {
             canvas.shapeAuto = !canvas.shapeAuto;
             Settings.setShapeAuto(this, canvas.shapeAuto);
             bShapes.setActive(canvas.shapeAuto);
+            refreshOptions();
             Ui.toast(this, canvas.shapeAuto ? "Riconoscimento forme attivo" : "Riconoscimento forme disattivato");
         });
+        bShapes.setContentDescription("Riconoscimento forme");
         bar.addView(bShapes);
         IconButton[] bRuler = new IconButton[1];
         bRuler[0] = icon("ruler", v -> {
@@ -407,266 +442,45 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         bRuler[0].setContentDescription("Righello");
         bar.addView(bRuler[0]);
 
-        View sep = new View(this);
-        sep.setBackgroundColor(Ui.LINE);
-        notchSeps.add(sep);
-        bar.addView(sep);
-
+        bar.addView(dockSep());
         swatchRow = new LinearLayout(this);
         swatchRow.setGravity(Gravity.CENTER);
         bar.addView(swatchRow);
-
-        View sep2 = new View(this);
-        sep2.setBackgroundColor(Ui.LINE);
-        notchSeps.add(sep2);
-        bar.addView(sep2);
-
+        bar.addView(dockSep());
         widthRow = new LinearLayout(this);
         widthRow.setGravity(Gravity.CENTER);
         bar.addView(widthRow);
 
         bFav = icon("star", this::showFavorites);
+        bFav.setContentDescription("Penne preferite");
         bar.addView(bFav);
         return bar;
     }
 
-    // ----------------------------------------------------------------- notch mobile
-
-    private static final int DOCK_TOP = 0, DOCK_BOTTOM = 1, DOCK_LEFT = 2, DOCK_RIGHT = 3,
-            DOCK_TOP_LEFT = 5, DOCK_TOP_RIGHT = 6, DOCK_BOTTOM_LEFT = 7, DOCK_BOTTOM_RIGHT = 8;
-    private static final int[] DOCKS = {DOCK_TOP, DOCK_TOP_LEFT, DOCK_TOP_RIGHT, DOCK_BOTTOM, DOCK_BOTTOM_LEFT, DOCK_BOTTOM_RIGHT, DOCK_LEFT, DOCK_RIGHT};
-    private View notchGhost;
-    private int ghostDock = -1;
-    private final ArrayList<View> notchSeps = new ArrayList<>();
-    private LinearLayout notch, toolStrip;
-    private FrameLayout notchScrollHost;
-    private View notchGrip;
-    private IconButton notchCurrent;
-    private int dock = DOCK_TOP;
-    private boolean notchCollapsed;
-
-    private void buildNotch() {
-        dock = prefs.getInt("dock", DOCK_TOP);
-        if (dock == 4) dock = DOCK_TOP; // la vecchia posizione libera non esiste più
-        notchCollapsed = prefs.getBoolean("notchCollapsed", false);
-
-        notch = new LinearLayout(this);
-        notch.setGravity(Gravity.CENTER);
-        notch.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, 1, dp(16)));
-        notch.setElevation(dp(6));
-        notch.setPadding(dp(4), dp(4), dp(4), dp(4));
-
-        notchGrip = new View(this) {
-            final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-            @Override protected void onDraw(Canvas c) {
-                p.setColor(Ui.FAINT);
-                float cx = getWidth() / 2f, cy = getHeight() / 2f;
-                boolean vertical = dock == DOCK_LEFT || dock == DOCK_RIGHT;
-                float r = dp(1.75f);
-                for (int i = -1; i <= 1; i++)
-                    for (int j = 0; j <= 1; j++) {
-                        float a = i * dp(6), b = (j - 0.5f) * dp(6);
-                        c.drawCircle(vertical ? cx + a : cx + b, vertical ? cy + b : cy + a, r, p);
-                    }
-            }
-        };
-        notchGrip.setContentDescription("Sposta la barra degli strumenti");
-        notchGrip.setOnTouchListener(new View.OnTouchListener() {
-            float sx, sy, ox, oy;
-            boolean moved;
-            @Override public boolean onTouch(View v, android.view.MotionEvent e) {
-                switch (e.getActionMasked()) {
-                    case android.view.MotionEvent.ACTION_DOWN:
-                        sx = e.getRawX(); sy = e.getRawY();
-                        ox = notch.getTranslationX(); oy = notch.getTranslationY();
-                        moved = false;
-                        return true;
-                    case android.view.MotionEvent.ACTION_MOVE: {
-                        float dx = e.getRawX() - sx, dy = e.getRawY() - sy;
-                        if (Math.hypot(dx, dy) > dp(8)) moved = true;
-                        if (moved) {
-                            notch.setTranslationX(ox + dx);
-                            notch.setTranslationY(oy + dy);
-                            showNotchGhost(nearestDock(notch.getTranslationX() + notch.getWidth() / 2f, notch.getTranslationY() + notch.getHeight() / 2f));
-                        }
-                        return true;
-                    }
-                    case android.view.MotionEvent.ACTION_UP:
-                        if (!moved) { setNotchCollapsed(!notchCollapsed); return true; }
-                        hideNotchGhost();
-                        dropNotch(notch.getTranslationX() + notch.getWidth() / 2f, notch.getTranslationY() + notch.getHeight() / 2f);
-                        return true;
-                    case android.view.MotionEvent.ACTION_CANCEL:
-                        hideNotchGhost();
-                        placeNotch();
-                        return true;
-                }
-                return false;
-            }
-        });
-
-        notchCurrent = new IconButton(this, "pen");
-        notchCurrent.setActive(true);
-        notchCurrent.setOnClickListener(v -> setNotchCollapsed(false));
-
-        toolStrip = buildToolStrip();
-        notchScrollHost = new FrameLayout(this);
-        stage.addView(notch, new FrameLayout.LayoutParams(-2, -2, Gravity.TOP | Gravity.START));
-        applyNotchOrientation();
-        stage.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
-            if (r - l != or - ol || b - t != ob - ot) placeNotch();
-        });
+    private View buildOptionsPanel() {
+        optionsPanel = new LinearLayout(this);
+        optionsPanel.setOrientation(LinearLayout.VERTICAL);
+        optionsPanel.setBackgroundColor(Ui.BAR);
+        optionsPanel.addView(divider());
+        optionsBar = new LinearLayout(this);
+        optionsBar.setOrientation(LinearLayout.HORIZONTAL);
+        optionsBar.setGravity(Gravity.CENTER_VERTICAL);
+        optionsBar.setPadding(dp(16), 0, dp(16), 0);
+        HorizontalScrollView hs = new HorizontalScrollView(this);
+        hs.setHorizontalScrollBarEnabled(false);
+        hs.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        hs.setFillViewport(true);
+        hs.addView(optionsBar, new ViewGroup.LayoutParams(-2, -1));
+        optionsPanel.addView(hs, new LinearLayout.LayoutParams(-1, dp(56)));
+        optionsOpen = prefs.getBoolean("optionsOpen", false);
+        optionsPanel.setVisibility(View.GONE);
+        return optionsPanel;
     }
 
-    private void setNotchCollapsed(boolean c) {
-        notchCollapsed = c;
-        prefs.edit().putBoolean("notchCollapsed", c).apply();
-        applyNotchOrientation();
-    }
-
-    /** Punto di riferimento di ogni posizione, in frazioni dello spazio disponibile. */
-    private static float[] dockAnchor(int d) {
-        switch (d) {
-            case DOCK_TOP_LEFT: return new float[]{0, 0};
-            case DOCK_TOP_RIGHT: return new float[]{1, 0};
-            case DOCK_BOTTOM: return new float[]{0.5f, 1};
-            case DOCK_BOTTOM_LEFT: return new float[]{0, 1};
-            case DOCK_BOTTOM_RIGHT: return new float[]{1, 1};
-            case DOCK_LEFT: return new float[]{0, 0.5f};
-            case DOCK_RIGHT: return new float[]{1, 0.5f};
-            default: return new float[]{0.5f, 0};
-        }
-    }
-
-    private int nearestDock(float cx, float cy) {
-        float W = Math.max(1, stage.getWidth()), H = Math.max(1, stage.getHeight());
-        int best = DOCK_TOP;
-        double bestD = Double.MAX_VALUE;
-        for (int d : DOCKS) {
-            float[] a = dockAnchor(d);
-            double dd = Math.hypot(cx - a[0] * W, cy - a[1] * H);
-            if (dd < bestD) { bestD = dd; best = d; }
-        }
-        return best;
-    }
-
-    /** Mentre si trascina la barra, mostra le posizioni possibili ed evidenzia quella scelta. */
-    private void showNotchGhost(int target) {
-        if (notchGhost == null) {
-            notchGhost = new View(this) {
-                final Paint gp = new Paint(Paint.ANTI_ALIAS_FLAG);
-                @Override protected void onDraw(Canvas c) {
-                    float W = getWidth(), H = getHeight(), m = dp(12);
-                    for (int d : DOCKS) {
-                        boolean vert = d == DOCK_LEFT || d == DOCK_RIGHT;
-                        float w = vert ? dp(10) : dp(72), h = vert ? dp(72) : dp(10);
-                        float[] a = dockAnchor(d);
-                        float x = Math.max(m, Math.min(W - w - m, a[0] * W - w / 2f));
-                        float y = Math.max(m, Math.min(H - h - m, a[1] * H - h / 2f));
-                        boolean on = d == ghostDock;
-                        gp.setStyle(Paint.Style.FILL);
-                        gp.setColor(on ? Ui.ACCENT : (Ui.dark ? 0x40FFFFFF : 0x30000000));
-                        c.drawRoundRect(new RectF(x, y, x + w, y + h), dp(5), dp(5), gp);
-                    }
-                }
-            };
-            stage.addView(notchGhost, stage.indexOfChild(notch), new FrameLayout.LayoutParams(-1, -1));
-        }
-        if (target != ghostDock) {
-            if (ghostDock != -1 && canvas.haptics) notchGhost.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
-            ghostDock = target;
-            notchGhost.invalidate();
-        }
-    }
-
-    private void hideNotchGhost() {
-        if (notchGhost != null) { stage.removeView(notchGhost); notchGhost = null; }
-        ghostDock = -1;
-    }
-
-    /** Aggancia la barra alla posizione fissa più vicina. */
-    private void dropNotch(float cx, float cy) {
-        dock = nearestDock(cx, cy);
-        prefs.edit().putInt("dock", dock).apply();
-        applyNotchOrientation();
-    }
-
-    private void applyNotchOrientation() {
-        boolean vertical = dock == DOCK_LEFT || dock == DOCK_RIGHT;
-        int orient = vertical ? LinearLayout.VERTICAL : LinearLayout.HORIZONTAL;
-        notch.setOrientation(orient);
-        toolStrip.setOrientation(orient);
-        swatchRow.setOrientation(orient);
-        widthRow.setOrientation(orient);
-        for (View sp : notchSeps) {
-            LinearLayout.LayoutParams lp = vertical ? new LinearLayout.LayoutParams(dp(28), 1) : new LinearLayout.LayoutParams(1, dp(28));
-            if (vertical) lp.setMargins(0, dp(8), 0, dp(8)); else lp.setMargins(dp(8), 0, dp(8), 0);
-            sp.setLayoutParams(lp);
-        }
-        notch.removeAllViews();
-        notchScrollHost.removeAllViews();
-        if (toolStrip.getParent() != null) ((ViewGroup) toolStrip.getParent()).removeView(toolStrip);
-        notch.addView(notchGrip, vertical ? new LinearLayout.LayoutParams(dp(44), dp(24)) : new LinearLayout.LayoutParams(dp(24), dp(44)));
-        if (notchCollapsed) {
-            notchCurrent.setIcon(toolIconName(canvas.tool));
-            notch.addView(notchCurrent);
-        } else {
-            ViewGroup scroll;
-            if (vertical) {
-                ScrollView sv = new ScrollView(this);
-                sv.setVerticalScrollBarEnabled(false);
-                scroll = sv;
-            } else {
-                HorizontalScrollView hs = new HorizontalScrollView(this);
-                hs.setHorizontalScrollBarEnabled(false);
-                scroll = hs;
-            }
-            scroll.addView(toolStrip);
-            notch.addView(scroll, new LinearLayout.LayoutParams(-2, -2));
-        }
-        notch.post(this::placeNotch);
-        notchGrip.invalidate();
-    }
-
-    private static String toolIconName(int t) {
-        switch (t) {
-            case CanvasView.TOOL_HIGHLIGHTER: return "highlighter";
-            case CanvasView.TOOL_ERASER: return "eraser";
-            case CanvasView.TOOL_LASSO: return "lasso";
-            case CanvasView.TOOL_TEXT: return "text";
-            case CanvasView.TOOL_LASER: return "laser";
-            default: return "pen";
-        }
-    }
-
-    /** Posiziona la barra secondo l'aggancio, limitandone la dimensione allo spazio disponibile. */
-    private void placeNotch() {
-        if (notch == null || stage.getWidth() == 0) return;
-        float W = stage.getWidth(), H = stage.getHeight(), m = dp(12);
-        boolean vertical = dock == DOCK_LEFT || dock == DOCK_RIGHT;
-        FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) notch.getLayoutParams();
-        int maxW = (int) (W - 2 * m), maxH = (int) (H - 2 * m);
-        notch.measure(View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST),
-                View.MeasureSpec.makeMeasureSpec(maxH, View.MeasureSpec.AT_MOST));
-        int w = Math.min(notch.getMeasuredWidth(), maxW), h = Math.min(notch.getMeasuredHeight(), maxH);
-        if (lp.width != (vertical ? -2 : w) || lp.height != (vertical ? h : -2)) {
-            lp.width = vertical ? -2 : w;
-            lp.height = vertical ? h : -2;
-            notch.setLayoutParams(lp);
-        }
-        float x, y;
-        switch (dock) {
-            case DOCK_BOTTOM: x = (W - w) / 2f; y = H - h - m; break;
-            case DOCK_LEFT: x = m; y = (H - h) / 2f; break;
-            case DOCK_RIGHT: x = W - w - m; y = (H - h) / 2f; break;
-            case DOCK_TOP_LEFT: x = m; y = m; break;
-            case DOCK_TOP_RIGHT: x = W - w - m; y = m; break;
-            case DOCK_BOTTOM_LEFT: x = m; y = H - h - m; break;
-            case DOCK_BOTTOM_RIGHT: x = W - w - m; y = H - h - m; break;
-            default: x = (W - w) / 2f; y = m;
-        }
-        notch.setTranslationX(Math.max(m, Math.min(W - w - m, x)));
-        notch.setTranslationY(Math.max(m, Math.min(H - h - m, y)));
+    private void setOptionsOpen(boolean open) {
+        optionsOpen = open;
+        prefs.edit().putBoolean("optionsOpen", open).apply();
+        refreshOptions();
     }
 
     private LinearLayout buildPlayerBar() {
@@ -797,8 +611,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         if (t != CanvasView.TOOL_LASSO) canvas.clearSelection();
         canvas.tool = t;
         for (int i = 0; i < toolButtons.length; i++) if (toolButtons[i] != null) toolButtons[i].setActive(i == t);
-        if (notchCurrent != null) notchCurrent.setIcon(toolIconName(t));
         refreshSwatches();
+        refreshOptions();
         canvas.invalidate();
     }
 
@@ -861,10 +675,14 @@ public class EditorActivity extends Activity implements CanvasView.Host {
                 widthRow.addView(d);
             }
         } else if (t == CanvasView.TOOL_ERASER) {
-            TextView l = Ui.text(this, eraserModeName(), 14, Ui.MUTED);
-            l.setPadding(dp(6), 0, dp(6), 0);
-            l.setOnClickListener(v -> showToolOptions(CanvasView.TOOL_ERASER, v));
-            widthRow.addView(l);
+            int sel = eraserSizeIndex();
+            for (int i = 0; i < ERASER_SIZES.length; i++) {
+                final int idx = i;
+                WidthDot d = new WidthDot(i, i == sel, true);
+                d.setContentDescription("Gomma " + (i + 1) + " di " + ERASER_SIZES.length);
+                d.setOnClickListener(v -> { canvas.eraserSizeDp = ERASER_SIZES[idx]; refreshSwatches(); refreshOptions(); });
+                widthRow.addView(d);
+            }
         } else if (t == CanvasView.TOOL_LASSO) {
             TextView l = Ui.text(this, canvas.lassoRect ? "Selezione rettangolare" : "Selezione libera", 14, Ui.MUTED);
             l.setPadding(dp(6), 0, dp(6), 0);
@@ -876,18 +694,9 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             l.setOnClickListener(v -> showToolOptions(CanvasView.TOOL_TEXT, v));
             widthRow.addView(l);
         }
-        if (notch != null) notch.post(this::placeNotch);
-        if (toolButtons[CanvasView.TOOL_PEN] != null) toolButtons[CanvasView.TOOL_PEN].setBadgeColor(canvas.penColor);
-        if (toolButtons[CanvasView.TOOL_HIGHLIGHTER] != null) toolButtons[CanvasView.TOOL_HIGHLIGHTER].setBadgeColor(canvas.hlColor);
+        if (toolButtons[CanvasView.TOOL_PEN] != null) toolButtons[CanvasView.TOOL_PEN].setBadgeColor(canvas.shownColor(canvas.penColor));
+        if (toolButtons[CanvasView.TOOL_HIGHLIGHTER] != null) toolButtons[CanvasView.TOOL_HIGHLIGHTER].setBadgeColor(canvas.shownColor(canvas.hlColor));
         bShapes.setActive(canvas.shapeAuto);
-    }
-
-    private String eraserModeName() {
-        switch (canvas.eraserMode) {
-            case CanvasView.ERASE_STROKE: return "Gomma: tratto intero";
-            case CanvasView.ERASE_HIGHLIGHTER: return "Gomma: solo evidenziatore";
-            default: return "Gomma: parziale";
-        }
     }
 
     private void setWidth(float w) {
@@ -924,11 +733,13 @@ public class EditorActivity extends Activity implements CanvasView.Host {
 
     /** Pallino spessore. */
     private class WidthDot extends View {
-        final int idx; final boolean sel;
+        final int idx; final boolean sel, ring;
         final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
-        WidthDot(int idx, boolean sel) {
+        WidthDot(int idx, boolean sel) { this(idx, sel, false); }
+        /** ring: cerchio vuoto (grandezza della gomma) invece del pallino pieno. */
+        WidthDot(int idx, boolean sel, boolean ring) {
             super(EditorActivity.this);
-            this.idx = idx; this.sel = sel;
+            this.idx = idx; this.sel = sel; this.ring = ring;
             setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(44)));
         }
         @Override protected void onDraw(Canvas c) {
@@ -938,9 +749,16 @@ public class EditorActivity extends Activity implements CanvasView.Host {
                 p.setColor(Ui.ACCENT_SOFT);
                 c.drawRoundRect(new RectF(dp(2), dp(6), getWidth() - dp(2), getHeight() - dp(6)), dp(8), dp(8), p);
             }
-            p.setStyle(Paint.Style.FILL);
             p.setColor(sel ? Ui.ACCENT : Ui.INK);
-            c.drawCircle(cx, cy, dp(2.5f + idx * 2.5f), p);
+            float r = dp(2.5f + idx * 2.5f);
+            if (ring) {
+                p.setStyle(Paint.Style.STROKE);
+                p.setStrokeWidth(Math.max(1, dp(1.5f)));
+                c.drawCircle(cx, cy, r - p.getStrokeWidth() / 2f, p);
+            } else {
+                p.setStyle(Paint.Style.FILL);
+                c.drawCircle(cx, cy, r, p);
+            }
         }
     }
 
@@ -1059,132 +877,241 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         popup(anchor, box);
     }
 
+    /** Apre le opzioni dello strumento t nella fascia sotto la barra (lo seleziona se serve). */
     private void showToolOptions(int t, View anchor) {
-        LinearLayout box = vbox();
-        final PopupWindow[] pw = new PopupWindow[1];
-        switch (t) {
+        if (canvas.tool != t) selectTool(t);
+        setOptionsOpen(true);
+    }
+
+    // ----------------------------------------------------------------- fascia delle opzioni
+
+    private TextView optLabel(String s) {
+        TextView t = Ui.text(this, s, 12, Ui.MUTED);
+        t.setTypeface(Ui.MEDIUM);
+        t.setSingleLine(true);
+        t.setPadding(0, 0, dp(8), 0);
+        return t;
+    }
+
+    private TextView optHint(String s) {
+        TextView t = Ui.text(this, s, 12, Ui.MUTED);
+        t.setSingleLine(true);
+        t.setPadding(dp(4), 0, 0, 0);
+        return t;
+    }
+
+    private View optSep() {
+        View sep = new View(this);
+        sep.setBackgroundColor(Ui.LINE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(Math.max(1, dp(1)), dp(24));
+        lp.setMargins(dp(8), 0, dp(16), 0);
+        sep.setLayoutParams(lp);
+        return sep;
+    }
+
+    private TextView optChip(String label, boolean on, View.OnClickListener l) {
+        return optChip(label, on, on ? Ui.ACCENT : Ui.INK, l);
+    }
+
+    private TextView optChip(String label, boolean on, int color, View.OnClickListener l) {
+        TextView t = Ui.text(this, label, 14, color);
+        t.setGravity(Gravity.CENTER);
+        t.setSingleLine(true);
+        t.setPadding(dp(12), 0, dp(12), 0);
+        if (on) t.setTypeface(Ui.MEDIUM);
+        t.setBackground(on ? Ui.round(Ui.ACCENT_SOFT, dp(16)) : Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(16)));
+        t.setForeground(menuRipple());
+        t.setOnClickListener(l);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(32));
+        lp.rightMargin = dp(8);
+        t.setLayoutParams(lp);
+        return t;
+    }
+
+    private TextView optValue(String s) {
+        TextView t = Ui.text(this, s, 13, Ui.INK);
+        t.setTypeface(Typeface.MONOSPACE);
+        t.setMinWidth(dp(36));
+        t.setGravity(Gravity.CENTER);
+        return t;
+    }
+
+    private SeekBar optSlider(int max, int value, int widthDp, java.util.function.IntConsumer cb) {
+        SeekBar s = slider(max, value, cb);
+        s.setProgressTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        s.setThumbTintList(android.content.res.ColorStateList.valueOf(Ui.ACCENT));
+        s.setLayoutParams(new LinearLayout.LayoutParams(dp(widthDp), -2));
+        return s;
+    }
+
+    private static String fmt1(float v) { return String.format(Locale.ITALY, "%.1f", v); }
+
+    /** Grandezze della gomma (dp) mostrate come pallini nella barra. */
+    private static final float[] ERASER_SIZES = {6f, 12f, 20f, 32f, 48f};
+
+    private int eraserSizeIndex() {
+        int best = 0;
+        for (int i = 1; i < ERASER_SIZES.length; i++)
+            if (Math.abs(ERASER_SIZES[i] - canvas.eraserSizeDp) < Math.abs(ERASER_SIZES[best] - canvas.eraserSizeDp)) best = i;
+        return best;
+    }
+
+    /** Ricostruisce la fascia delle opzioni per lo strumento attivo (o la nasconde). */
+    private void refreshOptions() {
+        if (optionsPanel == null || canvas == null) return;
+        optionsPanel.setVisibility(optionsOpen ? View.VISIBLE : View.GONE);
+        if (!optionsOpen) return;
+        LinearLayout o = optionsBar;
+        o.removeAllViews();
+        optionsPage = canvas.currentPage();
+        switch (canvas.tool) {
             case CanvasView.TOOL_PEN: {
-                box.addView(heading("Tipo di penna"));
-                GridLayout g = new GridLayout(this);
-                g.setColumnCount(2);
                 for (int s = 0; s < Stroke.STYLE_NAMES.length; s++) {
                     final int st = s;
                     PenPreview pv = new PenPreview(st, canvas.penStyle == st);
-                    pv.setOnClickListener(v -> { canvas.penStyle = st; if (pw[0] != null) pw[0].dismiss(); refreshSwatches(); });
-                    g.addView(pv);
+                    pv.setOnClickListener(v -> { canvas.penStyle = st; refreshSwatches(); refreshOptions(); });
+                    o.addView(pv);
                 }
-                box.addView(g);
-                box.addView(heading("Spessore"));
-                box.addView(slider(300, (int) (canvas.penWidth * 10), p -> { canvas.penWidth = Math.max(0.5f, p / 10f); refreshSwatches(); }));
-                box.addView(toggleRow("Sensibilità alla pressione", canvas.pressureOn, on -> { canvas.pressureOn = on; Settings.setPressure(this, on); }));
-                box.addView(toggleRow("Riconoscimento forme automatico", canvas.shapeAuto, on -> { canvas.shapeAuto = on; Settings.setShapeAuto(this, on); refreshSwatches(); }));
-                TextView hint = Ui.text(this, "Tieni ferma la penna a fine tratto per ottenere una forma pulita", 12, Ui.MUTED);
-                hint.setMaxWidth(dp(300));
-                box.addView(hint);
+                o.addView(optSep());
+                o.addView(optLabel("Spessore"));
+                TextView val = optValue(fmt1(canvas.penWidth));
+                o.addView(optSlider(300, (int) (canvas.penWidth * 10), 160, p -> {
+                    canvas.penWidth = Math.max(0.5f, p / 10f);
+                    val.setText(fmt1(canvas.penWidth));
+                    refreshSwatches();
+                }));
+                o.addView(val);
+                o.addView(optSep());
+                o.addView(optChip("Pressione", canvas.pressureOn, v -> {
+                    canvas.pressureOn = !canvas.pressureOn;
+                    Settings.setPressure(this, canvas.pressureOn);
+                    refreshOptions();
+                }));
+                o.addView(optChip("Forme automatiche", canvas.shapeAuto, v -> {
+                    canvas.shapeAuto = !canvas.shapeAuto;
+                    Settings.setShapeAuto(this, canvas.shapeAuto);
+                    refreshSwatches();
+                    refreshOptions();
+                }));
+                o.addView(optHint("Tieni ferma la penna a fine tratto per una forma pulita"));
                 break;
             }
             case CanvasView.TOOL_HIGHLIGHTER: {
-                box.addView(heading("Evidenziatore"));
-                box.addView(toggleRow("Linea retta automatica", canvas.hlStraight, on -> canvas.hlStraight = on));
-                box.addView(heading("Spessore"));
-                box.addView(slider(600, (int) (canvas.hlWidth * 10), p -> { canvas.hlWidth = Math.max(2, p / 10f); refreshSwatches(); }));
-                TextView hint = Ui.text(this, "Resta sotto l'inchiostro. Tieni ferma la penna per raddrizzare il tratto", 12, Ui.MUTED);
-                hint.setMaxWidth(dp(300));
-                box.addView(hint);
+                o.addView(optChip("Linea retta automatica", canvas.hlStraight, v -> { canvas.hlStraight = !canvas.hlStraight; refreshOptions(); }));
+                o.addView(optSep());
+                o.addView(optLabel("Spessore"));
+                TextView val = optValue(fmt1(canvas.hlWidth));
+                o.addView(optSlider(600, (int) (canvas.hlWidth * 10), 160, p -> {
+                    canvas.hlWidth = Math.max(2, p / 10f);
+                    val.setText(fmt1(canvas.hlWidth));
+                    refreshSwatches();
+                }));
+                o.addView(val);
+                o.addView(optSep());
+                o.addView(optHint("Resta sotto l'inchiostro. Tieni ferma la penna per raddrizzare il tratto"));
                 break;
             }
             case CanvasView.TOOL_ERASER: {
-                box.addView(heading("Tipo di gomma"));
-                String[] modes = {"Parziale (cancella solo dove passi)", "Tratto intero", "Solo evidenziatore"};
+                String[] modes = {"Parziale", "Tratto intero", "Solo evidenziatore"};
                 int[] vals = {CanvasView.ERASE_PARTIAL, CanvasView.ERASE_STROKE, CanvasView.ERASE_HIGHLIGHTER};
                 for (int i = 0; i < modes.length; i++) {
                     final int m = vals[i];
-                    box.addView(chip(modes[i], canvas.eraserMode == m, v -> { canvas.eraserMode = m; if (pw[0] != null) pw[0].dismiss(); refreshSwatches(); }));
+                    o.addView(optChip(modes[i], canvas.eraserMode == m, v -> { canvas.eraserMode = m; refreshSwatches(); refreshOptions(); }));
                 }
-                box.addView(heading("Dimensione"));
-                box.addView(slider(80, (int) canvas.eraserSizeDp, p -> canvas.eraserSizeDp = Math.max(4, p)));
-                box.addView(chip("Cancella tutta la pagina", false, v -> {
-                    if (pw[0] != null) pw[0].dismiss();
-                    Ui.confirm(this, "Cancellare la pagina?", "Tutto il contenuto della pagina corrente verrà eliminato (puoi annullare).", "Cancella",
-                            () -> canvas.clearPage(canvas.currentPage()));
+                o.addView(optSep());
+                o.addView(optLabel("Grandezza"));
+                int sel = eraserSizeIndex();
+                for (int i = 0; i < ERASER_SIZES.length; i++) {
+                    final int idx = i;
+                    WidthDot d = new WidthDot(i, i == sel, true);
+                    d.setContentDescription("Gomma " + (i + 1) + " di " + ERASER_SIZES.length);
+                    d.setOnClickListener(v -> { canvas.eraserSizeDp = ERASER_SIZES[idx]; refreshSwatches(); refreshOptions(); });
+                    o.addView(d);
+                }
+                TextView val = optValue(String.valueOf(Math.round(canvas.eraserSizeDp)));
+                o.addView(optSlider(80, (int) canvas.eraserSizeDp, 120, p -> {
+                    canvas.eraserSizeDp = Math.max(4, p);
+                    val.setText(String.valueOf(Math.round(canvas.eraserSizeDp)));
+                    refreshSwatches();
                 }));
-                TextView hint = Ui.text(this, "Tieni premuto il tasto della penna per cancellare al volo", 12, Ui.MUTED);
-                hint.setMaxWidth(dp(300));
-                box.addView(hint);
+                o.addView(val);
+                o.addView(optSep());
+                o.addView(optChip("Cancella la pagina", false, Ui.DANGER, v ->
+                        Ui.confirm(this, "Cancellare la pagina?", "Tutto il contenuto della pagina corrente verrà eliminato (puoi annullare).", "Cancella",
+                                () -> canvas.clearPage(canvas.currentPage()))));
+                o.addView(optHint("Tieni premuto il tasto della penna per cancellare al volo"));
                 break;
             }
             case CanvasView.TOOL_LASSO: {
-                box.addView(heading("Selezione"));
-                box.addView(chip("Libera (lazo)", !canvas.lassoRect, v -> { canvas.lassoRect = false; if (pw[0] != null) pw[0].dismiss(); refreshSwatches(); }));
-                box.addView(chip("Rettangolare", canvas.lassoRect, v -> { canvas.lassoRect = true; if (pw[0] != null) pw[0].dismiss(); refreshSwatches(); }));
-                box.addView(chip("Seleziona tutta la pagina", false, v -> { if (pw[0] != null) pw[0].dismiss(); canvas.selectAllOnPage(); }));
-                if (CanvasView.hasClipboard())
-                    box.addView(chip("Incolla", false, v -> { if (pw[0] != null) pw[0].dismiss(); canvas.paste(); }));
+                o.addView(optChip("Libera", !canvas.lassoRect, v -> { canvas.lassoRect = false; refreshSwatches(); refreshOptions(); }));
+                o.addView(optChip("Rettangolare", canvas.lassoRect, v -> { canvas.lassoRect = true; refreshSwatches(); refreshOptions(); }));
+                o.addView(optSep());
+                o.addView(optChip(note.whiteboard ? "Seleziona tutto" : "Seleziona tutta la pagina", false, v -> canvas.selectAllOnPage()));
+                if (CanvasView.hasClipboard()) o.addView(optChip("Incolla", false, v -> canvas.paste()));
                 break;
             }
             case CanvasView.TOOL_TEXT: {
                 // zone del modello (es. Cornell: titolo, parole chiave, appunti, riassunto)
                 Page zp = note.pages.get(Math.min(canvas.currentPage(), note.pages.size() - 1));
                 java.util.List<Templates.Zone> zs = canvas.zones(zp);
-                box.addView(heading("Scrivi nel modello"));
                 if (zs.isEmpty()) {
-                    TextView none = Ui.text(this, "Questo foglio non ha zone: tocca la pagina dove vuoi scrivere", 13, Ui.MUTED);
-                    none.setMaxWidth(dp(300));
-                    none.setPadding(0, 0, 0, dp(8));
-                    box.addView(none);
+                    o.addView(optHint("Tocca la pagina dove vuoi scrivere"));
+                    o.addView(optSep());
                 } else {
-                    LinearLayout zr = null;
-                    for (int i = 0; i < zs.size(); i++) {
-                        if (i % 2 == 0) { zr = new LinearLayout(this); box.addView(zr); }
-                        final Templates.Zone z = zs.get(i);
-                        zr.addView(chip(z.name, false, v -> {
-                            if (pw[0] != null) pw[0].dismiss();
-                            canvas.insertTextInZone(z);
-                        }));
-                    }
-                    TextView hint = Ui.text(this, "Oppure tocca una zona della pagina: il testo prende la sua larghezza e segue le sue righe", 12, Ui.MUTED);
-                    hint.setMaxWidth(dp(300));
-                    hint.setPadding(0, 0, 0, dp(4));
-                    box.addView(hint);
+                    o.addView(optLabel("Scrivi nel modello"));
+                    for (Templates.Zone z : zs) o.addView(optChip(z.name, false, v -> canvas.insertTextInZone(z)));
+                    o.addView(optChip("Testo libero", canvas.textFree, v -> {
+                        canvas.textFree = !canvas.textFree;
+                        prefs.edit().putBoolean("textFree", canvas.textFree).apply();
+                        refreshOptions();
+                    }));
+                    o.addView(optSep());
                 }
-                box.addView(toggleRow("Testo libero (ignora le zone)", canvas.textFree, on -> {
-                    canvas.textFree = on;
-                    prefs.edit().putBoolean("textFree", on).apply();
-                }));
-                box.addView(heading("Carattere"));
-                LinearLayout fonts = new LinearLayout(this);
-                fonts.setOrientation(LinearLayout.VERTICAL);
+                int curFont = (canvas.textStyle >> 8) & 15;
                 for (int f = 0; f < TextItem.FONT_NAMES.length; f++) {
                     final int ff = f;
-                    TextView c = chip(TextItem.FONT_NAMES[f], ((canvas.textStyle >> 8) & 15) == f, v -> {
+                    TextView c = optChip(TextItem.FONT_NAMES[f], curFont == f, v -> {
                         canvas.textStyle = (canvas.textStyle & ~TextItem.FONT_MASK) | (ff << 8);
                         applyTextStyleToEditing();
-                        if (pw[0] != null) pw[0].dismiss();
+                        refreshOptions();
                     });
                     c.setTypeface(TextItem.typeface(ff << 8));
-                    fonts.addView(c);
+                    o.addView(c);
                 }
-                box.addView(fonts);
-                box.addView(heading("Dimensione"));
-                box.addView(slider(120, canvas.textSizeUnits, p -> { canvas.textSizeUnits = Math.max(10, p); applyTextStyleToEditing(); }));
-                LinearLayout fmt = new LinearLayout(this);
-                fmt.addView(chip("Grassetto", (canvas.textStyle & TextItem.BOLD) != 0, v -> { canvas.textStyle ^= TextItem.BOLD; applyTextStyleToEditing(); if (pw[0] != null) pw[0].dismiss(); }));
-                fmt.addView(chip("Corsivo", (canvas.textStyle & TextItem.ITALIC) != 0, v -> { canvas.textStyle ^= TextItem.ITALIC; applyTextStyleToEditing(); if (pw[0] != null) pw[0].dismiss(); }));
-                fmt.addView(chip("Sottolineato", (canvas.textStyle & TextItem.UNDERLINE) != 0, v -> { canvas.textStyle ^= TextItem.UNDERLINE; applyTextStyleToEditing(); if (pw[0] != null) pw[0].dismiss(); }));
-                box.addView(fmt);
+                o.addView(optSep());
+                TextView size = optValue(String.valueOf(canvas.textSizeUnits));
+                IconButton minus = icon("minus", v -> {
+                    canvas.textSizeUnits = Math.max(10, canvas.textSizeUnits - 2);
+                    size.setText(String.valueOf(canvas.textSizeUnits));
+                    applyTextStyleToEditing();
+                });
+                minus.setContentDescription("Testo più piccolo");
+                IconButton plus = icon("plus", v -> {
+                    canvas.textSizeUnits = Math.min(120, canvas.textSizeUnits + 2);
+                    size.setText(String.valueOf(canvas.textSizeUnits));
+                    applyTextStyleToEditing();
+                });
+                plus.setContentDescription("Testo più grande");
+                o.addView(minus);
+                o.addView(size);
+                o.addView(plus);
+                o.addView(optSep());
+                int[] bits = {TextItem.BOLD, TextItem.ITALIC, TextItem.UNDERLINE};
+                String[] icons = {"bold", "italic", "underline"};
+                String[] desc = {"Grassetto", "Corsivo", "Sottolineato"};
+                for (int i = 0; i < bits.length; i++) {
+                    final int bit = bits[i];
+                    IconButton b = icon(icons[i], v -> { canvas.textStyle ^= bit; applyTextStyleToEditing(); refreshOptions(); });
+                    b.setActive((canvas.textStyle & bit) != 0);
+                    b.setContentDescription(desc[i]);
+                    o.addView(b);
+                }
                 break;
             }
-            case CanvasView.TOOL_LASER: {
-                box.addView(heading("Puntatore laser"));
-                TextView hint = Ui.text(this, "Il tratto scompare da solo dopo un istante", 13, Ui.MUTED);
-                hint.setMaxWidth(dp(280));
-                box.addView(hint);
+            case CanvasView.TOOL_LASER:
+                o.addView(optHint("Il tratto del puntatore scompare da solo dopo un istante: scegli il colore nella barra"));
                 break;
-            }
         }
-        ScrollView sv = new ScrollView(this);
-        sv.addView(box);
-        pw[0] = popup(anchor, sv);
     }
 
     /** Anteprima di uno stile di penna (nel menu). */
@@ -1207,9 +1134,11 @@ public class EditorActivity extends Activity implements CanvasView.Host {
                 float p = 0.25f + 0.75f * (float) Math.sin(i / 40.0 * Math.PI);
                 sample.add(x, y, p);
             }
-            GridLayout.LayoutParams lp = new GridLayout.LayoutParams(new ViewGroup.LayoutParams(dp(150), dp(62)));
-            lp.setMargins(0, 0, dp(8), dp(8));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(112), dp(48));
+            lp.rightMargin = dp(8);
             setLayoutParams(lp);
+            setForeground(menuRipple());
+            setContentDescription(name);
             setBackground(sel ? Ui.round(Ui.ACCENT_SOFT, dp(10)) : Ui.outline(Ui.SURFACE, Ui.LINE, 1, dp(10)));
         }
         @Override protected void onDraw(Canvas c) {
@@ -1320,18 +1249,22 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     }
 
     private void showRestyleMenu() {
-        PopupMenu m = new PopupMenu(this, selectionBar);
-        for (int i = 0; i < Stroke.STYLE_NAMES.length; i++) m.getMenu().add(0, i, i, Stroke.STYLE_NAMES[i]);
-        m.setOnMenuItemClickListener(it -> { canvas.restyleSelection(it.getItemId()); return true; });
-        m.show();
+        LinearLayout box = menuBox();
+        final PopupWindow[] pw = new PopupWindow[1];
+        box.addView(menuHeading("Cambia il tipo di penna"));
+        for (int i = 0; i < Stroke.STYLE_NAMES.length; i++) {
+            final int st = i;
+            box.addView(menuRow("pen", Stroke.STYLE_NAMES[i], null, false, v -> { if (pw[0] != null) pw[0].dismiss(); canvas.restyleSelection(st); }));
+        }
+        pw[0] = showMenu(selectionBar, box, 260);
     }
 
     private void showArrangeMenu() {
-        PopupMenu m = new PopupMenu(this, selectionBar);
-        m.getMenu().add(0, 1, 0, "Porta in primo piano");
-        m.getMenu().add(0, 2, 1, "Porta sullo sfondo");
-        m.setOnMenuItemClickListener(it -> { canvas.arrangeSelection(it.getItemId() == 1); return true; });
-        m.show();
+        LinearLayout box = menuBox();
+        final PopupWindow[] pw = new PopupWindow[1];
+        box.addView(menuRow("bring_front", "Porta in primo piano", null, false, v -> { if (pw[0] != null) pw[0].dismiss(); canvas.arrangeSelection(true); }));
+        box.addView(menuRow("send_back", "Porta sullo sfondo", null, false, v -> { if (pw[0] != null) pw[0].dismiss(); canvas.arrangeSelection(false); }));
+        pw[0] = showMenu(selectionBar, box, 260);
     }
 
     private void positionSelectionBar() {
@@ -1436,14 +1369,21 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         font.setCompoundDrawablesRelative(null, null, iconDrawable("chevron_down", Ui.MUTED, dp(16)), null);
         font.setCompoundDrawablePadding(dp(6));
         font.setOnClickListener(v -> {
-            PopupMenu m = new PopupMenu(this, v);
-            for (int i = 0; i < TextItem.FONT_NAMES.length; i++) m.getMenu().add(0, i, i, TextItem.FONT_NAMES[i]);
-            m.setOnMenuItemClickListener(it -> {
-                canvas.textStyle = (canvas.textStyle & ~TextItem.FONT_MASK) | (it.getItemId() << 8);
-                applyTextStyleToEditing();
-                return true;
-            });
-            m.show();
+            LinearLayout box = menuBox();
+            final PopupWindow[] pw = new PopupWindow[1];
+            int cur = (canvas.textStyle >> 8) & 15;
+            for (int i = 0; i < TextItem.FONT_NAMES.length; i++) {
+                final int ff = i;
+                View r = menuRow(null, TextItem.FONT_NAMES[i], null, cur == i, x -> {
+                    if (pw[0] != null) pw[0].dismiss();
+                    canvas.textStyle = (canvas.textStyle & ~TextItem.FONT_MASK) | (ff << 8);
+                    applyTextStyleToEditing();
+                    refreshOptions();
+                });
+                ((TextView) r.findViewWithTag("title")).setTypeface(TextItem.typeface(ff << 8));
+                box.addView(r);
+            }
+            pw[0] = showMenu(v, box, 220);
         });
         row.addView(font, new LinearLayout.LayoutParams(-2, dp(38)));
         row.addView(space(10));
@@ -1777,14 +1717,13 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     private static final int REQ_SCAN = 14;
 
     private void showInsertMenu(View anchor) {
-        PopupMenu m = new PopupMenu(this, anchor);
-        m.getMenu().add(0, 1, 0, "Immagine dalla galleria");
-        if (Ink.available(this)) m.getMenu().add(0, 2, 1, "Scansiona documento");
-        m.setOnMenuItemClickListener(it -> {
-            if (it.getItemId() == 1) pickImage(); else DocScanner.start(this, REQ_SCAN);
-            return true;
-        });
-        m.show();
+        LinearLayout box = menuBox();
+        final PopupWindow[] pw = new PopupWindow[1];
+        box.addView(menuRow("image", "Immagine dalla galleria", null, false, v -> { if (pw[0] != null) pw[0].dismiss(); pickImage(); }));
+        if (Ink.available(this))
+            box.addView(menuRow("scan", "Scansiona documento", "Con la fotocamera, raddrizzato in automatico", false,
+                    v -> { if (pw[0] != null) pw[0].dismiss(); DocScanner.start(this, REQ_SCAN); }));
+        pw[0] = showMenu(anchor, box, 300);
     }
 
     /** Aggiunge le pagine scansionate come nuove pagine dopo quella corrente. */
@@ -1856,30 +1795,14 @@ public class EditorActivity extends Activity implements CanvasView.Host {
 
     // ======================================================================= esportazione
 
-    private void showExportMenu(View anchor) {
-        PopupMenu m = new PopupMenu(this, anchor);
-        m.getMenu().add(0, 1, 0, "Condividi come PDF");
-        m.getMenu().add(0, 2, 1, "Salva PDF in…");
-        m.getMenu().add(0, 3, 2, "Condividi pagina come immagine");
-        if (!note.recordings.isEmpty()) m.getMenu().add(0, 4, 3, "Condividi registrazione audio");
-        m.setOnMenuItemClickListener(it -> {
-            switch (it.getItemId()) {
-                case 1: sharePdf(); break;
-                case 2: {
-                    saveNow();
-                    Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
-                    i.addCategory(Intent.CATEGORY_OPENABLE);
-                    i.setType("application/pdf");
-                    i.putExtra(Intent.EXTRA_TITLE, safeName(note.title) + ".pdf");
-                    startActivityForResult(i, REQ_SAVE_PDF);
-                    break;
-                }
-                case 3: sharePageImage(); break;
-                case 4: shareAudio(); break;
-            }
-            return true;
-        });
-        m.show();
+    /** Sceglie dove salvare il PDF della nota. */
+    private void savePdfAs() {
+        saveNow();
+        Intent i = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("application/pdf");
+        i.putExtra(Intent.EXTRA_TITLE, safeName(note.title) + ".pdf");
+        startActivityForResult(i, REQ_SAVE_PDF);
     }
 
     private static String safeName(String s) {
@@ -1974,64 +1897,53 @@ public class EditorActivity extends Activity implements CanvasView.Host {
 
     // ======================================================================= menu "altro"
 
-    private void showMoreMenu(View anchor) {
+    // ----------------------------------------------------------------- menu a comparsa
+
+    private LinearLayout menuBox() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(6), dp(6), dp(6), dp(10));
-        final PopupWindow[] pw = new PopupWindow[1];
-        Runnable close = () -> { if (pw[0] != null) pw[0].dismiss(); };
-
-        box.addView(menuHeading("Dito e penna"));
-        String[] fmTitle = {"Automatico", "Il dito disegna", "Solo penna"};
-        String[] fmSub = {"Il dito disegna finché non usi la penna", "Dito e penna scrivono allo stesso modo", "Il dito scorre e fa lo zoom"};
-        String[] fmIcon = {"hand", "pen", "pen"};
-        for (int i = 0; i < fmTitle.length; i++) {
-            final int m = i;
-            box.addView(menuRow(fmIcon[i], fmTitle[i], fmSub[i], canvas.fingerMode == m, v -> {
-                canvas.fingerMode = m; Settings.setFingerMode(this, m); close.run();
-            }));
-        }
-        box.addView(menuSwitch("Sensibilità alla pressione", canvas.pressureOn, on -> { canvas.pressureOn = on; Settings.setPressure(this, on); }));
-        if (!note.whiteboard) {
-            box.addView(menuDivider());
-            box.addView(menuHeading("Pagine"));
-            box.addView(menuSwitch("Scorrimento orizzontale", note.horizontal, on -> {
-                note.horizontal = on;
-                canvas.resetView();
-                markDirty();
-            }));
-        }
-        box.addView(menuDivider());
-        box.addView(menuHeading("Modifica"));
-        box.addView(menuRow("paste", "Incolla", null, false, v -> { close.run(); if (CanvasView.hasClipboard()) canvas.paste(); else Ui.toast(this, "Appunti vuoti"); }));
-        box.addView(menuRow("lasso", note.whiteboard ? "Seleziona tutto" : "Seleziona tutta la pagina", null, false, v -> { close.run(); selectTool(CanvasView.TOOL_LASSO); canvas.selectAllOnPage(); }));
-        box.addView(menuRow("zoom", note.whiteboard ? "Riporta lo zoom al 100%" : "Adatta alla larghezza", null, false, v -> { close.run(); canvas.zoomReset(); }));
-        box.addView(menuDivider());
-        box.addView(menuRow("duplicate", "Apri un'altra nota affiancata", null, false, v -> { close.run(); openSideBySide(); }));
-        box.addView(menuRow("settings", "Impostazioni", null, false, v -> { close.run(); startActivity(new Intent(this, SettingsActivity.class)); }));
-        TextView g = Ui.text(this, "Due dita: annulla · Tre dita: ripeti · Pizzica: zoom · Tasto della penna: gomma", 12, Ui.FAINT);
-        g.setPadding(dp(12), dp(10), dp(12), 0);
-        box.addView(g);
-        ScrollView sv = new ScrollView(this);
-        sv.addView(box);
-        pw[0] = popup(anchor, sv);
-        pw[0].update(dp(330), ViewGroup.LayoutParams.WRAP_CONTENT);
+        box.setPadding(dp(4), dp(4), dp(4), dp(8));
+        return box;
     }
 
-    // ---------------- righe dei menu a comparsa
+    /**
+     * Mostra un menu a comparsa largo widthDp, allineato al bordo dell'ancora più vicino al centro
+     * e alto al massimo quanto lo spazio libero (oltre scorre).
+     */
+    private PopupWindow showMenu(View anchor, LinearLayout box, int widthDp) {
+        ScrollView sv = new ScrollView(this);
+        sv.setVerticalScrollBarEnabled(false);
+        sv.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        sv.addView(box);
+        View decor = getWindow().getDecorView();
+        int w = Math.min(dp(widthDp), decor.getWidth() - dp(16));
+        sv.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int[] loc = new int[2];
+        anchor.getLocationInWindow(loc);
+        int below = decor.getHeight() - (loc[1] + anchor.getHeight()) - dp(24);
+        int above = loc[1] - dp(24);
+        int h = Math.min(sv.getMeasuredHeight(), Math.max(dp(160), Math.max(below, above)));
+        PopupWindow pw = new PopupWindow(sv, w, h, true);
+        pw.setOutsideTouchable(true);
+        pw.setElevation(dp(12));
+        pw.setBackgroundDrawable(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(14)));
+        boolean right = loc[0] + anchor.getWidth() / 2 > decor.getWidth() / 2;
+        pw.showAsDropDown(anchor, 0, dp(4), right ? Gravity.END : Gravity.START);
+        return pw;
+    }
 
     private TextView menuHeading(String s) {
         TextView t = Ui.text(this, s, 12, Ui.MUTED);
         t.setTypeface(Ui.MEDIUM);
-        t.setPadding(dp(12), dp(10), dp(12), dp(4));
+        t.setPadding(dp(12), dp(8), dp(12), dp(4));
         return t;
     }
 
     private View menuDivider() {
         View v = new View(this);
         v.setBackgroundColor(Ui.LINE);
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 1);
-        lp.setMargins(dp(12), dp(6), dp(12), dp(2));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, Math.max(1, dp(1)));
+        lp.setMargins(dp(12), dp(4), dp(12), dp(4));
         v.setLayoutParams(lp);
         return v;
     }
@@ -2044,6 +1956,11 @@ public class EditorActivity extends Activity implements CanvasView.Host {
 
     /** Riga con icona, titolo, sottotitolo facoltativo e spunta a destra se attiva. */
     private View menuRow(String icon, String title, String sub, boolean on, View.OnClickListener l) {
+        return menuItem(icon, title, sub, on, on ? Ui.ACCENT : Ui.INK, l);
+    }
+
+    /** Come menuRow, con il colore del testo scelto (es. Ui.DANGER per le azioni distruttive). icon può essere null. */
+    private View menuItem(String icon, String title, String sub, boolean on, int color, View.OnClickListener l) {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
@@ -2051,21 +1968,21 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         r.setPadding(dp(12), dp(6), dp(12), dp(6));
         if (on) r.setBackground(Ui.round(Ui.ACCENT_SOFT, dp(10)));
         r.setForeground(menuRipple());
-        int col = on ? Ui.ACCENT : Ui.INK;
-        View ic = new View(this);
-        ic.setBackground(iconDrawable(icon, on ? Ui.ACCENT : Ui.MUTED, dp(20)));
-        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(dp(20), dp(20));
-        il.rightMargin = dp(14);
-        r.addView(ic, il);
+        if (icon != null) {
+            View ic = new View(this);
+            int icCol = on ? Ui.ACCENT : color != Ui.INK ? color : Ui.MUTED;
+            ic.setBackground(iconDrawable(icon, icCol, dp(20)));
+            LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(dp(20), dp(20));
+            il.rightMargin = dp(12);
+            r.addView(ic, il);
+        }
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        TextView t = Ui.text(this, title, 15, col);
+        TextView t = Ui.text(this, title, 15, color);
+        t.setTag("title");
         if (on) t.setTypeface(Ui.MEDIUM);
         texts.addView(t);
-        if (sub != null) {
-            TextView st = Ui.text(this, sub, 12, Ui.MUTED);
-            texts.addView(st);
-        }
+        if (sub != null) texts.addView(Ui.text(this, sub, 12, Ui.MUTED));
         r.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
         if (on) {
             View ck = new View(this);
@@ -2075,6 +1992,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             r.addView(ck, cl);
         }
         r.setOnClickListener(l);
+        r.setContentDescription(sub != null ? title + ", " + sub : title);
         r.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
         return r;
     }
@@ -2093,13 +2011,96 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         sw.setChecked(on);
         sw.setClickable(false);
         sw.setFocusable(false);
+        sw.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         int[][] states = {{android.R.attr.state_checked}, {}};
         sw.setThumbTintList(new android.content.res.ColorStateList(states, new int[]{Ui.ACCENT, Ui.dark ? 0xFFB8B8BE : 0xFFFAFAFA}));
         sw.setTrackTintList(new android.content.res.ColorStateList(states, new int[]{Ui.ACCENT, Ui.dark ? 0xFF5A5A62 : 0xFFB8B8BE}));
         r.addView(sw);
         r.setOnClickListener(v -> { sw.setChecked(!sw.isChecked()); cb.accept(sw.isChecked()); });
+        r.setContentDescription(title);
         r.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
         return r;
+    }
+
+    // ----------------------------------------------------------------- menu "tre pallini"
+
+    private void showMoreMenu(View anchor) {
+        LinearLayout box = menuBox();
+        final PopupWindow[] pw = new PopupWindow[1];
+        Runnable close = () -> { if (pw[0] != null) pw[0].dismiss(); };
+
+        box.addView(menuHeading("Studio"));
+        box.addView(menuRow("sparkle", "Assistente di studio", "Riassunti, flashcard, quiz e domande sulla nota", false, v -> { close.run(); openStudy(); }));
+
+        box.addView(menuDivider());
+        box.addView(menuHeading("Registrazione"));
+        boolean rec = recorder != null;
+        box.addView(menuItem(rec ? "stop" : "mic", rec ? "Ferma la registrazione" : "Registra audio",
+                rec ? null : "L'audio resta legato a quello che scrivi", false, rec ? Ui.RECORD : Ui.INK,
+                v -> { close.run(); toggleRecording(); }));
+        if (!note.recordings.isEmpty() || playerOpen) {
+            int n = note.recordings.size();
+            box.addView(menuRow("play", playerOpen ? "Chiudi il riascolto" : "Riascolta",
+                    n == 1 ? "1 registrazione" : n + " registrazioni", playerOpen, v -> { close.run(); togglePlayerBar(); }));
+        }
+
+        box.addView(menuDivider());
+        box.addView(menuHeading(note.whiteboard ? "Lavagna" : "Pagina"));
+        if (!note.whiteboard)
+            box.addView(menuRow("pages", "Pagine", "Vai, aggiungi, sposta o elimina", false, v -> { close.run(); showPageManager(); }));
+        box.addView(menuRow("paper", "Carta e modello", null, false, v -> { close.run(); showPaperDialog(); }));
+        box.addView(menuRow("zoom", "Finestra di zoom", "Scrivi in grande in un riquadro in basso",
+                zoomPanel.getVisibility() == View.VISIBLE, v -> { close.run(); toggleZoomPanel(); }));
+        if (!note.whiteboard) {
+            box.addView(menuSwitch("Scorrimento orizzontale", note.horizontal, on -> {
+                note.horizontal = on;
+                canvas.resetView();
+                markDirty();
+            }));
+        }
+
+        box.addView(menuDivider());
+        box.addView(menuHeading("Condividi"));
+        box.addView(menuRow("share", "Condividi come PDF", null, false, v -> { close.run(); sharePdf(); }));
+        box.addView(menuRow("pdf", "Salva PDF in…", null, false, v -> { close.run(); savePdfAs(); }));
+        box.addView(menuRow("image", note.whiteboard ? "Condividi come immagine" : "Condividi pagina come immagine", null, false,
+                v -> { close.run(); sharePageImage(); }));
+        if (!note.recordings.isEmpty())
+            box.addView(menuRow("mic", "Condividi registrazione audio", null, false, v -> { close.run(); shareAudio(); }));
+
+        box.addView(menuDivider());
+        box.addView(menuHeading("Dito e penna"));
+        String[] fmTitle = {"Automatico", "Il dito disegna", "Solo penna"};
+        String[] fmSub = {"Il dito disegna finché non usi la penna", "Dito e penna scrivono allo stesso modo", "Il dito scorre e fa lo zoom"};
+        String[] fmIcon = {"hand", "pen", "pen"};
+        for (int i = 0; i < fmTitle.length; i++) {
+            final int m = i;
+            box.addView(menuRow(fmIcon[i], fmTitle[i], fmSub[i], canvas.fingerMode == m, v -> {
+                canvas.fingerMode = m; Settings.setFingerMode(this, m); close.run();
+            }));
+        }
+        box.addView(menuSwitch("Sensibilità alla pressione", canvas.pressureOn, on -> { canvas.pressureOn = on; Settings.setPressure(this, on); refreshOptions(); }));
+
+        box.addView(menuDivider());
+        box.addView(menuHeading("Modifica"));
+        box.addView(menuRow("paste", "Incolla", null, false, v -> { close.run(); if (CanvasView.hasClipboard()) canvas.paste(); else Ui.toast(this, "Appunti vuoti"); }));
+        box.addView(menuRow("lasso", note.whiteboard ? "Seleziona tutto" : "Seleziona tutta la pagina", null, false, v -> { close.run(); selectTool(CanvasView.TOOL_LASSO); canvas.selectAllOnPage(); }));
+        box.addView(menuRow("zoom", note.whiteboard ? "Riporta lo zoom al 100%" : "Adatta alla larghezza", null, false, v -> { close.run(); canvas.zoomReset(); }));
+
+        box.addView(menuDivider());
+        box.addView(menuRow("duplicate", "Apri un'altra nota affiancata", null, false, v -> { close.run(); openSideBySide(); }));
+        box.addView(menuRow("settings", "Impostazioni", null, false, v -> { close.run(); startActivity(new Intent(this, SettingsActivity.class)); }));
+        TextView g = Ui.text(this, "Due dita: annulla · Tre dita: ripeti · Pizzica: zoom · Tasto della penna: gomma", 12, Ui.FAINT);
+        g.setPadding(dp(12), dp(8), dp(12), dp(4));
+        box.addView(g);
+        pw[0] = showMenu(anchor, box, 340);
+    }
+
+    /** Apre l'assistente di studio sulla nota e sulla pagina correnti. */
+    private void openStudy() {
+        commitText();
+        saveNow(true);
+        startActivity(new Intent(this, StudyActivity.class).putExtra("noteId", note.id).putExtra("page", canvas.currentPage()));
     }
 
     /** Apre un'altra nota nella finestra affiancata (schermo diviso di Android). */
@@ -2236,33 +2237,29 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     }
 
     private void showPageActions(View anchor, int pi, AlertDialog[] dlg) {
-        PopupMenu m = new PopupMenu(this, anchor);
-        m.getMenu().add(0, 1, 0, "Vai alla pagina");
-        m.getMenu().add(0, 2, 1, "Inserisci pagina dopo");
-        m.getMenu().add(0, 3, 2, "Duplica");
-        if (pi > 0) m.getMenu().add(0, 4, 3, "Sposta prima");
-        if (pi < note.pages.size() - 1) m.getMenu().add(0, 5, 4, "Sposta dopo");
-        m.getMenu().add(0, 6, 5, "Svuota pagina");
-        if (note.pages.size() > 1) m.getMenu().add(0, 7, 6, "Elimina pagina");
-        m.setOnMenuItemClickListener(it -> {
+        LinearLayout box = menuBox();
+        final PopupWindow[] pw = new PopupWindow[1];
+        java.util.function.Consumer<Runnable> act = r -> {
+            if (pw[0] != null) pw[0].dismiss();
             if (dlg[0] != null) dlg[0].dismiss();
-            switch (it.getItemId()) {
-                case 1: canvas.scrollToPage(pi); break;
-                case 2: {
-                    Page base = note.pages.get(pi);
-                    Page np = base.pdfIndex >= 0 ? note.newPage() : base.blankLike();
-                    canvas.addPageAfter(pi, np);
-                    break;
-                }
-                case 3: canvas.duplicatePage(pi); break;
-                case 4: canvas.movePage(pi, pi - 1); showPageManager(); break;
-                case 5: canvas.movePage(pi, pi + 1); showPageManager(); break;
-                case 6: canvas.clearPage(pi); break;
-                case 7: Ui.confirm(this, "Eliminare la pagina " + (pi + 1) + "?", "Puoi annullare con il pulsante Annulla.", "Elimina", () -> canvas.deletePage(pi)); break;
-            }
-            return true;
-        });
-        m.show();
+            r.run();
+        };
+        box.addView(menuHeading("Pagina " + (pi + 1)));
+        box.addView(menuRow("arrow_right", "Vai alla pagina", null, false, v -> act.accept(() -> canvas.scrollToPage(pi))));
+        box.addView(menuRow("plus", "Inserisci pagina dopo", null, false, v -> act.accept(() -> {
+            Page base = note.pages.get(pi);
+            Page np = base.pdfIndex >= 0 ? note.newPage() : base.blankLike();
+            canvas.addPageAfter(pi, np);
+        })));
+        box.addView(menuRow("duplicate", "Duplica", null, false, v -> act.accept(() -> canvas.duplicatePage(pi))));
+        if (pi > 0) box.addView(menuRow("chevron_left", "Sposta prima", null, false, v -> act.accept(() -> { canvas.movePage(pi, pi - 1); showPageManager(); })));
+        if (pi < note.pages.size() - 1) box.addView(menuRow("chevron_right", "Sposta dopo", null, false, v -> act.accept(() -> { canvas.movePage(pi, pi + 1); showPageManager(); })));
+        box.addView(menuDivider());
+        box.addView(menuRow("eraser", "Svuota pagina", null, false, v -> act.accept(() -> canvas.clearPage(pi))));
+        if (note.pages.size() > 1)
+            box.addView(menuItem("trash", "Elimina pagina", null, false, Ui.DANGER, v -> act.accept(() ->
+                    Ui.confirm(this, "Eliminare la pagina " + (pi + 1) + "?", "Puoi annullare con il pulsante Annulla.", "Elimina", () -> canvas.deletePage(pi)))));
+        pw[0] = showMenu(anchor, box, 260);
     }
 
     // ======================================================================= zoom
@@ -2272,7 +2269,6 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         commitText();
         zoomPanel.setVisibility(on ? View.VISIBLE : View.GONE);
         canvas.zoomBoxOn = on;
-        bZoom.setActive(on);
         if (on) {
             canvas.zoomPage = canvas.currentPage();
             Page p = note.pages.get(canvas.zoomPage);
@@ -2330,8 +2326,6 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             recorder = m;
             recording = r;
             recStart = SystemClock.elapsedRealtime();
-            bMic.setIcon("stop");
-            bMic.setIconColor(Ui.RECORD);
             recLabel.setVisibility(View.VISIBLE);
             if (Settings.keepScreenOn(this)) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             tickRecording();
@@ -2355,8 +2349,6 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         note.recordings.add(recording);
         Note.Recording done = recording;
         recording = null;
-        bMic.setIcon("mic");
-        bMic.setIconColor(Ui.INK);
         recLabel.setVisibility(View.GONE);
         getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         markDirty();
@@ -2374,7 +2366,6 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             if (player != null) player.pause();
             canvas.playbackMode = false;
             canvas.setPlayback(null);
-            bPlay.setActive(false);
             return;
         }
         if (note.recordings.isEmpty()) {
@@ -2383,7 +2374,6 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         }
         playerOpen = true;
         playerBar.setVisibility(View.VISIBLE);
-        bPlay.setActive(true);
         if (playing == null) loadRecording(note.recordings.get(note.recordings.size() - 1));
         canvas.playbackMode = true;
         canvas.setPlayback(s -> playing != null && player != null && s.recId == playing.id && s.timeMs > player.getCurrentPosition());
@@ -2409,20 +2399,21 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     }
 
     private void showRecordingList(View anchor) {
-        PopupMenu m = new PopupMenu(this, anchor);
+        LinearLayout box = menuBox();
+        final PopupWindow[] pw = new PopupWindow[1];
         SimpleDateFormat f = new SimpleDateFormat("d MMM, HH:mm", Locale.ITALY);
+        box.addView(menuHeading("Registrazioni"));
         for (int i = 0; i < note.recordings.size(); i++) {
             Note.Recording r = note.recordings.get(i);
-            m.getMenu().add(0, i, i, "Registrazione " + (i + 1) + " · " + Ui.time(r.durationMs) + " · " + f.format(new Date(r.created)));
+            box.addView(menuRow("mic", "Registrazione " + (i + 1), Ui.time(r.durationMs) + " · " + f.format(new Date(r.created)),
+                    r == playing, v -> { if (pw[0] != null) pw[0].dismiss(); loadRecording(r); }));
         }
-        m.getMenu().add(1, 1000, 1000, "Elimina la registrazione corrente");
-        m.setOnMenuItemClickListener(it -> {
-            if (it.getItemId() == 1000) {
-                Ui.confirm(this, "Eliminare la registrazione?", "L'audio verrà eliminato; l'inchiostro resta.", "Elimina", this::deleteCurrentRecording);
-            } else loadRecording(note.recordings.get(it.getItemId()));
-            return true;
-        });
-        m.show();
+        box.addView(menuDivider());
+        box.addView(menuItem("trash", "Elimina la registrazione corrente", null, false, Ui.DANGER, v -> {
+            if (pw[0] != null) pw[0].dismiss();
+            Ui.confirm(this, "Eliminare la registrazione?", "L'audio verrà eliminato; l'inchiostro resta.", "Elimina", this::deleteCurrentRecording);
+        }));
+        pw[0] = showMenu(anchor, box, 320);
     }
 
     private void deleteCurrentRecording() {
@@ -2496,8 +2487,12 @@ public class EditorActivity extends Activity implements CanvasView.Host {
 
     // ======================================================================= host canvas
 
+    /** La nota è cambiata in questa apertura: alla chiusura parte il backup su Drive. */
+    private boolean changedForBackup;
+
     private void markDirty() {
         dirty = true;
+        changedForBackup = true;
         handler.removeCallbacks(saveRunnable);
         handler.postDelayed(saveRunnable, 2500);
     }
@@ -2528,6 +2523,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         pageIndicator.setText((current + 1) + " / " + total);
         // la lavagna è infinita: il contatore delle pagine non ha senso
         pageIndicator.setVisibility(note != null && note.whiteboard ? View.GONE : View.VISIBLE);
+        if (optionsOpen && canvas.tool == CanvasView.TOOL_TEXT && current != optionsPage) refreshOptions();
         boolean inv = canvas.shownColor(0xFF000000) != 0xFF000000;
         if (lastShownInverted == null || lastShownInverted != inv) { lastShownInverted = inv; refreshSwatches(); }
         updateZoomLabel();

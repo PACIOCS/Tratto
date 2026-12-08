@@ -214,6 +214,8 @@ public class SettingsActivity extends Activity {
             });
         }
 
+        buildCloudSections();
+
         section("Informazioni");
         Row version = new Row("Versione", null);
         version.setValue(versionName());
@@ -227,6 +229,7 @@ public class SettingsActivity extends Activity {
         author.setClickable(false);
         author.setForeground(null);
         addRow(author);
+        link("Sito dell'autore", "paciocs.dev", "https://paciocs.dev");
         link("Codice sorgente", "github.com/PACIOCS/Tratto", "https://github.com/PACIOCS/Tratto");
         link("Segnala un problema o chiedi una funzione", "Apri una segnalazione su GitHub", "https://github.com/PACIOCS/Tratto/issues");
         Row license = new Row("Licenza", "Puoi usarla, modificarla e condividerla liberamente");
@@ -240,6 +243,94 @@ public class SettingsActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT);
         flp.topMargin = dp(20);
         content.addView(footer, flp);
+    }
+
+    // =====================================================================
+    // Google Drive e assistente AI
+
+    private void rebuild() {
+        if (isDestroyed()) return;
+        content.removeAllViews();
+        buildSections();
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    protected void onActivityResult(int requestCode, int resultCode, android.content.Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == CloudUi.REQ_DRIVE) CloudUi.onDriveResult(this, resultCode, data, this::rebuild);
+    }
+
+    private void buildCloudSections() {
+        final Context c = this;
+        section("Google Drive");
+        if (!DriveBackup.connected(c)) {
+            Row r = new Row("Collega Google Drive", "Backup delle note nella cartella «Tratto» del tuo Drive. Tratto vede solo i file che crea lui.");
+            r.setChevron();
+            r.setOnClickListener(v -> CloudUi.connectDrive(this, this::rebuild));
+            addRow(r);
+        } else {
+            Row acc = new Row("Account", null);
+            acc.setValue(DriveBackup.email(c));
+            acc.setClickable(false);
+            acc.setForeground(null);
+            addRow(acc);
+            String opts = DriveBackup.MODE_NAMES[DriveBackup.mode(c)] + " · " + (DriveBackup.withPdf(c) ? "note e PDF" : "solo note")
+                    + (DriveBackup.wifiOnly(c) ? " · solo Wi‑Fi" : "");
+            Row o = new Row("Opzioni di backup", opts);
+            o.setChevron();
+            o.setOnClickListener(v -> CloudUi.driveOptions(this, false, this::rebuild));
+            addRow(o);
+            long last = DriveBackup.lastRun(c);
+            String err = DriveBackup.lastError(c);
+            String sum = !err.isEmpty() ? "Ultimo tentativo non riuscito: " + err
+                    : last == 0 ? "Nessun backup ancora" : "Ultimo backup: " + new java.text.SimpleDateFormat("d MMM yyyy, HH:mm", java.util.Locale.ITALY).format(new java.util.Date(last));
+            Row now = new Row("Esegui il backup ora", sum);
+            now.setChevron();
+            now.setOnClickListener(v -> CloudUi.backupNow(this, this::rebuild));
+            addRow(now);
+            Row res = new Row("Ripristina da Drive", "Scegli quali note riportare sul tablet");
+            res.setChevron();
+            res.setOnClickListener(v -> CloudUi.restore(this, this::rebuild));
+            addRow(res);
+            Row off = new Row("Scollega Google Drive", "I backup già fatti restano sul tuo Drive");
+            off.title.setTextColor(Ui.DANGER);
+            off.setOnClickListener(v -> Ui.confirm(this, "Scollegare Google Drive?",
+                    "Il backup automatico si ferma; i file già caricati restano nella cartella «Tratto» del Drive.\n\n"
+                            + "Per togliere del tutto il permesso: Account Google › Sicurezza › Connessioni con app e servizi di terze parti.",
+                    "Scollega", () -> { DriveBackup.disconnect(c); rebuild(); }));
+            addRow(off);
+        }
+
+        section("Assistente AI (Gemini)");
+        Row key = new Row("Chiave API", "Gratuita da Google AI Studio, con il tuo account Google");
+        key.setValue(Gemini.configured(c) ? "Impostata" : "Non impostata");
+        key.setChevron();
+        key.setOnClickListener(v -> CloudUi.askGeminiKey(this, this::rebuild));
+        addRow(key);
+        Row model = new Row("Modello", "Quelli «flash» sono veloci e hanno più uso gratuito");
+        model.setValue(CloudUi.modelLabel(this));
+        model.setChevron();
+        model.setOnClickListener(v -> CloudUi.chooseModel(this, this::rebuild));
+        addRow(model);
+        Row open = new Row("Apri l'assistente di studio", "Storico delle chat e flashcard");
+        open.setChevron();
+        open.setOnClickListener(v -> startActivity(new android.content.Intent(this, StudyActivity.class)));
+        addRow(open);
+        Row clear = new Row("Elimina lo storico delle chat", "Le flashcard restano");
+        clear.title.setTextColor(Ui.DANGER);
+        clear.setOnClickListener(v -> Ui.confirm(this, "Eliminare tutte le chat?", "Lo storico delle conversazioni con l'assistente verrà cancellato.",
+                "Elimina", () -> {
+                    StudyStore st = new StudyStore(c);
+                    for (StudyStore.Chat ch : st.listChats()) st.deleteChat(ch.id);
+                    Ui.toast(this, "Storico eliminato");
+                }));
+        addRow(clear);
+        Row priv = new Row("Cosa viene inviato", "Le pagine scelte della nota (come immagini) e i tuoi messaggi vanno all'API Gemini di Google. "
+                + "Con il livello gratuito Google può usarli per migliorare i suoi servizi.");
+        priv.setClickable(false);
+        priv.setForeground(null);
+        addRow(priv);
     }
 
     // =====================================================================

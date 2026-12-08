@@ -246,6 +246,21 @@ public class MainActivity extends Activity {
             sideCol.addView(sidebarScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
             View fdiv = new View(this);
             fdiv.setBackgroundColor(Ui.LINE);
+            // assistente di studio, sopra il piè di pagina
+            LinearLayout ai = navRowBase(false);
+            View aic = new View(this);
+            aic.setBackground(new IconDrawable("sparkle", Ui.ACCENT, dp(18)));
+            ai.addView(aic, new LinearLayout.LayoutParams(dp(20), dp(20)));
+            TextView ait = Ui.text(this, "Assistente di studio", 15, Ui.INK);
+            ait.setSingleLine(true);
+            LinearLayout.LayoutParams aitl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            aitl.leftMargin = dp(12);
+            ai.addView(ait, aitl);
+            ai.setOnClickListener(v -> startActivity(new Intent(this, StudyActivity.class)));
+            ai.setContentDescription("Assistente di studio");
+            LinearLayout.LayoutParams ail = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+            ail.setMargins(dp(12), dp(4), dp(12), dp(4));
+            sideCol.addView(ai, ail);
             sideCol.addView(fdiv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
 
             // piè di pagina: backup e aspetto
@@ -1062,11 +1077,14 @@ public class MainActivity extends Activity {
             m.add(2, MVG, 1004, "Sposta nel divisore…");
             m.add(2, DEL, 1005, danger("Elimina materia"));
         }
+        final int AI = 1008;
+        m.add(3, AI, 1099, "Assistente di studio");
         m.add(3, BAK, 1100, "Backup e ripristino");
         m.add(3, THM, 1101, "Impostazioni");
         pm.setOnMenuItemClickListener(it -> {
             int id = it.getItemId();
-            if (id == BAK) showBackupDialog();
+            if (id == AI) startActivity(new Intent(this, StudyActivity.class));
+            else if (id == BAK) showBackupDialog();
             else if (id == THM) startActivity(new Intent(this, SettingsActivity.class));
             else if (id == ADD) newSubject();
             else if (id == GRP) newGroup();

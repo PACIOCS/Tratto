@@ -1,0 +1,121 @@
+package dev.paciocs.tratto;
+
+import android.app.Activity;
+import android.content.res.ColorStateList;
+import android.graphics.Canvas;
+import android.graphics.ColorFilter;
+import android.graphics.PixelFormat;
+import android.graphics.RectF;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.Drawable;
+import android.graphics.drawable.RippleDrawable;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.LinearLayout;
+import android.widget.PopupWindow;
+import android.widget.ScrollView;
+import android.widget.TextView;
+
+/** Menu a comparsa con righe a icona, titoli di sezione e spunta: lo stesso stile in tutta l'app. */
+public final class Sheet {
+    private final Activity a;
+    private final LinearLayout box;
+    private PopupWindow pw;
+    private int width = 300;
+
+    public Sheet(Activity a) {
+        this.a = a;
+        box = new LinearLayout(a);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(6), dp(6), dp(6), dp(6));
+    }
+
+    private int dp(float v) { return Ui.dp(a, v); }
+
+    public Sheet width(int dpWidth) { width = dpWidth; return this; }
+
+    public Sheet heading(String s) {
+        TextView t = Ui.text(a, s, 12, Ui.MUTED);
+        t.setTypeface(Ui.MEDIUM);
+        t.setPadding(dp(12), dp(box.getChildCount() == 0 ? 4 : 10), dp(12), dp(4));
+        box.addView(t);
+        return this;
+    }
+
+    public Sheet divider() {
+        View v = new View(a);
+        v.setBackgroundColor(Ui.LINE);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 1);
+        lp.setMargins(dp(12), dp(6), dp(12), dp(6));
+        box.addView(v, lp);
+        return this;
+    }
+
+    public Sheet item(String icon, String title, Runnable r) { return item(icon, title, null, false, false, r); }
+
+    public Sheet danger(String icon, String title, Runnable r) { return item(icon, title, null, false, true, r); }
+
+    public Sheet item(String icon, String title, String sub, boolean on, boolean danger, Runnable r) {
+        LinearLayout row = new LinearLayout(a);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(44));
+        row.setPadding(dp(12), dp(6), dp(12), dp(6));
+        if (on) row.setBackground(Ui.round(Ui.ACCENT_SOFT, dp(10)));
+        row.setForeground(new RippleDrawable(ColorStateList.valueOf(Ui.dark ? 0x33FFFFFF : 0x1F000000), null, Ui.round(0xFFFFFFFF, dp(10))));
+        int col = danger ? Ui.DANGER : on ? Ui.ACCENT : Ui.INK;
+        if (icon != null) {
+            View ic = new View(a);
+            ic.setBackground(icon(icon, danger ? Ui.DANGER : on ? Ui.ACCENT : Ui.MUTED));
+            LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(dp(20), dp(20));
+            il.rightMargin = dp(14);
+            row.addView(ic, il);
+        }
+        LinearLayout texts = new LinearLayout(a);
+        texts.setOrientation(LinearLayout.VERTICAL);
+        TextView t = Ui.text(a, title, 15, col);
+        if (on) t.setTypeface(Ui.MEDIUM);
+        texts.addView(t);
+        if (sub != null) texts.addView(Ui.text(a, sub, 12, Ui.MUTED));
+        row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
+        if (on) {
+            View ck = new View(a);
+            ck.setBackground(icon("check", Ui.ACCENT));
+            LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(dp(18), dp(18));
+            cl.leftMargin = dp(8);
+            row.addView(ck, cl);
+        }
+        row.setOnClickListener(v -> { dismiss(); if (r != null) r.run(); });
+        box.addView(row, new LinearLayout.LayoutParams(-1, -2));
+        return this;
+    }
+
+    public Sheet custom(View v) { box.addView(v); return this; }
+
+    public void dismiss() { if (pw != null) pw.dismiss(); }
+
+    public PopupWindow show(View anchor) {
+        ScrollView sv = new ScrollView(a);
+        sv.addView(box);
+        sv.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, 1, dp(14)));
+        sv.setElevation(dp(8));
+        pw = new PopupWindow(sv, dp(width), ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        pw.setOutsideTouchable(true);
+        pw.setElevation(dp(10));
+        pw.setBackgroundDrawable(new ColorDrawable(0));
+        pw.showAsDropDown(anchor, 0, dp(4), Gravity.END);
+        return pw;
+    }
+
+    /** Icona di {@link Icons} come Drawable. */
+    public static Drawable icon(String name, int color) {
+        return new Drawable() {
+            @Override public void draw(Canvas c) { Icons.draw(c, name, new RectF(getBounds()), color); }
+            @Override public void setAlpha(int x) { }
+            @Override public void setColorFilter(ColorFilter f) { }
+            @SuppressWarnings("deprecation")
+            @Override public int getOpacity() { return PixelFormat.TRANSLUCENT; }
+        };
+    }
+}

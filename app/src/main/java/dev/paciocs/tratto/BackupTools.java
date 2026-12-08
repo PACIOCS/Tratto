@@ -60,6 +60,27 @@ public final class BackupTools {
         zip.flush();
     }
 
+    /** Backup di una sola nota (stesso formato di {@link #exportAll}, ripristinabile con importAll). */
+    static void exportNote(Context ctx, File noteDir, OutputStream out) throws IOException {
+        ZipOutputStream zip = new ZipOutputStream(out);
+        try {
+            JSONObject m = new JSONObject();
+            m.put("app", APP);
+            m.put("version", VERSION);
+            m.put("created", System.currentTimeMillis());
+            putBytes(zip, MANIFEST, m.toString().getBytes(StandardCharsets.UTF_8));
+        } catch (org.json.JSONException e) {
+            throw new IOException(e);
+        }
+        File subjects = new File(ctx.getFilesDir(), SUBJECTS);
+        if (subjects.isFile()) putFile(zip, SUBJECTS, subjects);
+        File groups = new File(ctx.getFilesDir(), GROUPS);
+        if (groups.isFile()) putFile(zip, GROUPS, groups);
+        addDir(zip, NOTES + noteDir.getName() + "/", noteDir);
+        zip.finish();
+        zip.flush();
+    }
+
     private static void addDir(ZipOutputStream zip, String prefix, File dir) throws IOException {
         File[] fs = dir.listFiles();
         if (fs == null) return;

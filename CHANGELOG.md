@@ -1,5 +1,24 @@
 # Changelog
 
+## 0.7
+
+#### Novità
+- **Assistente di studio con Gemini** (con la tua chiave API gratuita di Google AI Studio): legge le pagine della nota, anche scritte a mano, e lavora sulla pagina corrente, su un intervallo di pagine o su tutta la nota.
+  - Chat sugli appunti, con lo **storico di tutte le chat** (rinomina, elimina, riapri).
+  - Riassunto, spiegazione semplice, schema e glossario, domande d'esame, controllo degli appunti, interrogazione orale con voto.
+  - **Mappa concettuale**, anche trasformata in una lavagna con riquadri e collegamenti.
+  - **Flashcard** con ripasso a ripetizione dilazionata (scatole di Leitner), esportabili come nota con il modello Flashcard.
+  - **Quiz** a scelta multipla, vero/falso e a risposta aperta (corretta da Gemini), con punteggio.
+  - Ogni risultato si salva come nota o come PDF.
+- **Backup su Google Drive** nella cartella «Tratto» (solo i file creati dall'app): alla prima configurazione scegli quando (dopo ogni modifica, ogni giorno o a mano), cosa (solo note o anche PDF leggibili) e con quale rete. Ripristino delle note scelte, anche su un altro tablet.
+- **Editor più pulito:** in alto solo la barra degli strumenti e il menu a tre pallini, che raccoglie registrazione, pagine, carta, zoom, condivisione e assistente.
+- **Opzioni dello strumento sotto la barra:** ritocca lo strumento attivo per aprirle o chiuderle. La gomma ha i pallini per la grandezza.
+- Menu a tendina rifatti in tutto l'editor.
+- Crediti: aggiunto il sito dell'autore.
+
+#### Correzioni
+- Il pallino del colore su penna ed evidenziatore segue la modalità scura delle pagine.
+
 ## 0.6
 
 #### Novità
