@@ -101,7 +101,10 @@ public class CanvasView extends View {
     /** Modalità scura delle pagine: inverte la luminosità mantenendo le tinte. */
     public boolean invertPages = false;
     public final Paint invertPaint = new Paint();
-    {
+    { invertPaint.setColorFilter(invertFilter()); }
+
+    /** Filtro della modalità scura delle pagine (usato anche dalle miniature della libreria). */
+    public static android.graphics.ColorMatrixColorFilter invertFilter() {
         android.graphics.ColorMatrix inv = new android.graphics.ColorMatrix(new float[]{
                 -1, 0, 0, 0, 255, 0, -1, 0, 0, 255, 0, 0, -1, 0, 255, 0, 0, 0, 1, 0});
         android.graphics.ColorMatrix hue = new android.graphics.ColorMatrix(new float[]{
@@ -110,7 +113,7 @@ public class CanvasView extends View {
                 0.86f, 0, 0, 0, 30, 0, 0.86f, 0, 0, 30, 0, 0, 0.86f, 0, 32, 0, 0, 0, 1, 0});
         inv.postConcat(hue);
         inv.postConcat(soft);
-        invertPaint.setColorFilter(new android.graphics.ColorMatrixColorFilter(inv));
+        return new android.graphics.ColorMatrixColorFilter(inv);
     }
 
     public boolean inverted(Page p) { return invertPages && !p.isDark(); }
@@ -730,7 +733,9 @@ public class CanvasView extends View {
         Bitmap pdfBmp = pdfFor(p);
         boolean pbOn = playbackOn();
         int faded = pbOn ? countFaded(p) : -1;
-        if (c.version != p.version || c.pdfUsed != pdfBmp || c.playbackOn != pbOn || c.faded != faded) {
+        // hasDisplayList: Android libera il contenuto delle RenderNode che escono dallo schermo,
+        // e senza ridisegnarle le pagine tornavano vuote (nere in modalità scura) finché non ci si scriveva
+        if (c.version != p.version || c.pdfUsed != pdfBmp || c.playbackOn != pbOn || c.faded != faded || !c.node.hasDisplayList()) {
             c.node.setPosition(0, 0, (int) Math.ceil(p.w), (int) Math.ceil(p.h));
             RecordingCanvas rc = c.node.beginRecording();
             if (note.whiteboard) Renderer.drawItems(rc, p, images, pbOn ? playback : null);
@@ -1130,17 +1135,78 @@ public class CanvasView extends View {
                     return;
                 }
             }
-            TextItem t = new TextItem();
-            t.size = textSizeUnits;
-            t.style = textStyle;
-            t.color = penColor;
-            t.x = Math.max(10, Math.min(px, p.w - 120));
-            t.y = Math.max(5, py - t.size * 0.7f);
-            t.w = Math.max(150, Math.min(560, p.w - t.x - 20));
-            float[] lg = textGrid(p);
-            if (lg != null) t.snapToLines(lg[0], lg[1]);
+            TextItem t = newTextItem();
+            Templates.Zone z = textFree ? null : zoneOf(p, px, py);
+            if (z != null) {
+                placeInZone(t, z, py);
+            } else {
+                t.x = Math.max(10, Math.min(px, p.w - 120));
+                t.y = Math.max(5, py - t.size * 0.7f);
+                t.w = Math.max(150, Math.min(560, p.w - t.x - 20));
+                float[] lg = textGrid(p);
+                if (lg != null) t.snapToLines(lg[0], lg[1]);
+            }
+            ensureNextPage(pi);
             if (host != null) host.onEditText(pi, t, true);
         }
+    }
+
+    // ---------------- zone di testo dei modelli
+
+    /** Testo libero: il tocco col testo ignora le zone del modello. */
+    public boolean textFree = false;
+
+    private TextItem newTextItem() {
+        TextItem t = new TextItem();
+        t.size = textSizeUnits;
+        t.style = textStyle;
+        t.color = penColor;
+        return t;
+    }
+
+    /** Zone di testo della pagina (vuota per PDF e lavagna). */
+    public java.util.List<Templates.Zone> zones(Page p) {
+        if (note == null || note.whiteboard || p.pdfIndex >= 0) return new ArrayList<>();
+        return Templates.zones(p.template, p.w, p.h);
+    }
+
+    private Templates.Zone zoneOf(Page p, float x, float y) {
+        for (Templates.Zone z : zones(p)) if (z.r.contains(x, y)) return z;
+        return null;
+    }
+
+    /** Mette la casella nella zona: larga quanto la zona e appoggiata alla riga più vicina a y. */
+    private void placeInZone(TextItem t, Templates.Zone z, float y) {
+        float pad = 2 * Page.MM;
+        t.x = z.r.left + pad;
+        t.w = Math.max(60, z.r.width() - 2 * pad);
+        if (z.step > 0) {
+            t.lineStep = z.step * TextItem.linesFor(t.size, z.step);
+            int kMax = Math.max(1, (int) Math.floor((z.r.bottom - z.lineTop) / z.step + 1e-3f));
+            int k = Math.round((y + t.size * 0.3f - z.lineTop) / z.step);
+            k = Math.max(1, Math.min(kMax, k));
+            float lineY = z.lineTop + k * z.step;
+            t.y = lineY - z.step * 0.12f - t.firstBaseline();
+        } else {
+            t.y = Math.max(z.r.top + pad, Math.min(y - t.size * 0.7f, z.r.bottom - t.size * 1.3f));
+        }
+    }
+
+    /** Scrive nella zona indicata della pagina corrente, sotto al testo che c'è già. */
+    public void insertTextInZone(Templates.Zone z) {
+        if (note == null || note.pages.isEmpty()) return;
+        int pi = Math.min(currentPage(), note.pages.size() - 1);
+        Page p = note.pages.get(pi);
+        float y = z.r.top;
+        for (Item it : p.items) {
+            RectF b = it.bounds();
+            if (RectF.intersects(b, z.r) && b.bottom > y && b.bottom < z.r.bottom) y = b.bottom;
+        }
+        TextItem t = newTextItem();
+        placeInZone(t, z, y + (z.step > 0 ? z.step * 0.6f : 2 * Page.MM) + t.size * 0.7f);
+        if (y == z.r.top && z.step > 0) placeInZone(t, z, z.lineTop + z.step);
+        ensureNextPage(pi);
+        if (host != null) host.onEditText(pi, t, true);
     }
 
     private Stroke strokeAt(int pi, float x, float y, float tol) {
@@ -1165,6 +1231,7 @@ public class CanvasView extends View {
         unitsPerPx = unitsPerPixel;
         shapeLocked = false;
         Page pg = note.pages.get(page);
+        if (t != TOOL_LASSO) ensureNextPage(page);
         switch (t) {
             case TOOL_PEN:
             case TOOL_HIGHLIGHTER: {
@@ -1392,14 +1459,16 @@ public class CanvasView extends View {
             if (grew) { p.touch(); layoutPages(); }
             return;
         }
-        if (note.hasPdf || !autoAddPages) return;
-        if (pi == note.pages.size() - 1) {
-            Page last = note.pages.get(pi);
-            if (!last.items.isEmpty()) {
-                note.pages.add(last.blankLike());
-                layoutPages();
-            }
-        }
+        ensureNextPage(pi);
+    }
+
+    /** Appena si tocca l'ultima pagina (per scrivere, disegnare o mettere testo) ne aggiunge subito una uguale sotto. */
+    private void ensureNextPage(int pi) {
+        if (note == null || note.whiteboard || note.hasPdf || !autoAddPages) return;
+        if (pi != note.pages.size() - 1) return;
+        note.pages.add(note.pages.get(pi).blankLike());
+        layoutPages();
+        if (host != null) host.onContentChanged();
     }
 
     private void addLaser(int page, float x, float y) {

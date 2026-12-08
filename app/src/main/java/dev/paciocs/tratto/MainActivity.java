@@ -1643,6 +1643,24 @@ public class MainActivity extends Activity {
         updateSelectionUi();
     }
 
+    private View selAllBtn;
+
+    /** Seleziona tutte le note mostrate; se sono già tutte selezionate le deseleziona. */
+    private void toggleSelectAll() {
+        if (allShownSelected()) {
+            for (Note n : shown) selected.remove(n.id);
+        } else {
+            for (Note n : shown) selected.add(n.id);
+        }
+        updateSelectionUi();
+    }
+
+    private boolean allShownSelected() {
+        if (shown.isEmpty()) return false;
+        for (Note n : shown) if (!selected.contains(n.id)) return false;
+        return true;
+    }
+
     private void toggleSelected(Note n) {
         if (!selected.remove(n.id)) selected.add(n.id);
         updateSelectionUi();
@@ -1662,6 +1680,11 @@ public class MainActivity extends Activity {
             int c = selected.size();
             selCount.setText(c == 0 ? "Tocca le note da selezionare" : c == 1 ? "1 selezionata" : c + " selezionate");
             selCount.setTextColor(c == 0 ? Ui.MUTED : Ui.INK);
+        }
+        if (selAllBtn != null) {
+            String l = allShownSelected() ? "Deseleziona tutte" : "Seleziona tutte";
+            if (selAllBtn instanceof TextView) ((TextView) selAllBtn).setText(l);
+            selAllBtn.setContentDescription(l);
         }
         if (adapter != null) adapter.notifyDataSetChanged();
     }
@@ -1699,6 +1722,8 @@ public class MainActivity extends Activity {
         cl.leftMargin = dp(8);
         bar.addView(selCount, cl);
 
+        selAllBtn = selAction("Seleziona tutte", "check", Ui.INK, v -> toggleSelectAll());
+        bar.addView(selAllBtn, selActionParams());
         bar.addView(selAction("Sposta in materia…", "folder", Ui.INK, v -> withSelection(this::pickSubjectFor)), selActionParams());
         bar.addView(selAction("Duplica", "duplicate", Ui.INK, v -> withSelection(this::duplicateNotes)), selActionParams());
         bar.addView(selAction("Esporta PDF", "share", Ui.INK, v -> withSelection(this::exportNotes)), selActionParams());
@@ -1980,7 +2005,7 @@ public class MainActivity extends Activity {
     private void showNewWhiteboardDialog() {
         int t0 = prefs.getInt("wb_template", Templates.DOTS_BIG);
         int p0 = prefs.getInt("wb_paper", Templates.PAPERS[0]);
-        final PaperPicker picker = new PaperPicker(this, t0, p0, 0, false);
+        final PaperPicker picker = new PaperPicker(this, t0, p0, 0, false, true);
         new AlertDialog.Builder(this)
                 .setTitle("Nuova lavagna infinita")
                 .setView(pickerContainer(picker))
@@ -2176,6 +2201,7 @@ public class MainActivity extends Activity {
         private Bitmap bitmap;
         private final Paint bmpPaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final Paint invertPaint = new Paint();
         private final RectF dst = new RectF();
         /** Colore della materia: disegnato come la riga di margine di un quaderno. 0 = nessuna materia. */
         int margin;
@@ -2186,6 +2212,7 @@ public class MainActivity extends Activity {
 
         ThumbView(Context c) {
             super(c);
+            invertPaint.setColorFilter(CanvasView.invertFilter());
             ring.setStyle(Paint.Style.STROKE);
             ring.setStrokeWidth(Math.max(1, dp(1.5f)));
         }
@@ -2219,6 +2246,9 @@ public class MainActivity extends Activity {
             if (w <= 0 || h <= 0 || note == null) return;
             fill.setColor(Ui.WORKSPACE);
             c.drawRect(0, 0, w, h, fill);
+            // in modalità scura le pagine chiare si vedono invertite come nell'editor
+            boolean inv = Ui.dark && Settings.darkPages(getContext()) && !Templates.isDark(note.paper);
+            int layer = inv ? c.saveLayer(0, 0, w, h, invertPaint) : -1;
             if (bitmap != null && !bitmap.isRecycled()) {
                 float s = w / (float) bitmap.getWidth();
                 float bh = bitmap.getHeight() * s;
@@ -2253,6 +2283,7 @@ public class MainActivity extends Activity {
                 if (!note.hasPdf) Templates.draw(c, note.template, pw, ph, note.paper);
                 c.restore();
             }
+            if (layer >= 0) c.restoreToCount(layer);
             if (margin != 0) {
                 fill.setColor(margin);
                 float x = dp(12);

@@ -23,6 +23,8 @@ import android.widget.TextView;
 public class PaperPicker extends LinearLayout {
     private int template, paper, sizeIndex, category;
     private Runnable onChange;
+    /** Lavagna infinita: solo i modelli che si ripetono all'infinito (gli altri non si possono applicare). */
+    private final boolean tileableOnly;
 
     private final LinearLayout catRow, swatchRow, sizeRow;
     private final CardGrid grid;
@@ -32,11 +34,18 @@ public class PaperPicker extends LinearLayout {
     };
 
     public PaperPicker(Context c, int template, int paper, int sizeIndex, boolean showSizes) {
+        this(c, template, paper, sizeIndex, showSizes, false);
+    }
+
+    public PaperPicker(Context c, int template, int paper, int sizeIndex, boolean showSizes, boolean tileableOnly) {
         super(c);
+        this.tileableOnly = tileableOnly;
+        if (tileableOnly && !Templates.isTileable(template)) template = Templates.BLANK;
         this.template = template;
         this.paper = paper;
         this.sizeIndex = Math.max(0, Math.min(Page.SIZES.length - 1, sizeIndex));
         this.category = Templates.categoryOf(template, paper);
+        if (presetsOf(category).length == 0) category = 0;
         setOrientation(VERTICAL);
         int pad = dp(20);
         setPadding(pad, dp(8), pad, dp(8));
@@ -120,6 +129,7 @@ public class PaperPicker extends LinearLayout {
         catRow.removeAllViews();
         for (int i = 0; i < Templates.CATEGORIES.length; i++) {
             final int idx = i;
+            if (presetsOf(i).length == 0) continue;
             TextView t = chip(Templates.CATEGORIES[i], i == category);
             t.setOnClickListener(v -> {
                 if (category == idx) return;
@@ -133,7 +143,16 @@ public class PaperPicker extends LinearLayout {
 
     private void buildCards() {
         grid.removeAllViews();
-        for (Templates.Preset p : Templates.presets(category)) grid.addView(new Card(getContext(), p));
+        for (Templates.Preset p : presetsOf(category)) grid.addView(new Card(getContext(), p));
+    }
+
+    /** Preset di una categoria, filtrati per la lavagna infinita se serve. */
+    private Templates.Preset[] presetsOf(int cat) {
+        Templates.Preset[] all = Templates.presets(cat);
+        if (!tileableOnly) return all;
+        java.util.ArrayList<Templates.Preset> l = new java.util.ArrayList<>();
+        for (Templates.Preset p : all) if (Templates.isTileable(p.template)) l.add(p);
+        return l.toArray(new Templates.Preset[0]);
     }
 
     private void refreshCards() {

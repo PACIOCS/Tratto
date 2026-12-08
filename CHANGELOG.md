@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.6
+
+#### Novità
+- **Scrivere nelle zone del modello:** con lo strumento Testo, toccando una zona del foglio la casella prende la larghezza della zona e segue le sue righe. Funziona con Cornell (titolo, parole chiave, appunti, riassunto), doppia colonna, schizzo con didascalia, diario, carta da lettera e flashcard. Le zone si scelgono anche dalle opzioni del testo ("Scrivi nel modello"), che scrivono sotto al testo già presente. Con "Testo libero" il testo va esattamente dove tocchi.
+- **Pagina nuova subito:** appena tocchi l'ultima pagina per scrivere, disegnare o mettere del testo, sotto ne compare una uguale.
+- **Seleziona tutte** nella barra di selezione della libreria (tocca di nuovo per deselezionarle).
+- **Crediti** nelle impostazioni: autore, codice sorgente, segnalazioni e licenza.
+
+#### Modifiche
+- Menu "altro" dell'editor rifatto: righe con icona, spunta sulla scelta attiva e interruttori allineati, senza più scritte tagliate.
+- Lavagna infinita: si possono scegliere solo i modelli che si ripetono all'infinito (righe, quadretti, puntini, millimetrata, isometrica, esagonale…), sia alla creazione sia da "Carta".
+- Lavagna infinita: niente più contatore delle pagine né gestione pagine.
+- Tolta la barra di scorciatoie (lavagna, righe, quadretti…) sotto le note nuove.
+
+#### Correzioni
+- Pagine nere scorrendo: tornando su dopo essere scesi, le pagine restavano nere finché non ci si scriveva.
+- In modalità scura le miniature della libreria e della gestione pagine ora sono invertite come le pagine nell'editor.
+
 ## 0.5
 
 #### Novità

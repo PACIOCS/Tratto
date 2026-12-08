@@ -220,7 +220,21 @@ public class SettingsActivity extends Activity {
         version.setClickable(false);
         version.setForeground(null);
         addRow(version);
-        TextView footer = Ui.text(this, "Tratto · appunti a mano", 13, Ui.FAINT);
+
+        section("Crediti");
+        Row author = new Row("Ideata e sviluppata da", "App gratuita e open source");
+        author.setValue("PACIOCS");
+        author.setClickable(false);
+        author.setForeground(null);
+        addRow(author);
+        link("Codice sorgente", "github.com/PACIOCS/Tratto", "https://github.com/PACIOCS/Tratto");
+        link("Segnala un problema o chiedi una funzione", "Apri una segnalazione su GitHub", "https://github.com/PACIOCS/Tratto/issues");
+        Row license = new Row("Licenza", "Puoi usarla, modificarla e condividerla liberamente");
+        license.setValue("MIT");
+        license.setClickable(false);
+        license.setForeground(null);
+        addRow(license);
+        TextView footer = Ui.text(this, "Tratto · appunti a mano · fatto da PACIOCS", 13, Ui.FAINT);
         footer.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -284,6 +298,20 @@ public class SettingsActivity extends Activity {
         r.setOnClickListener(v -> {
             s.setChecked(!s.isChecked());
             onChange.accept(s.isChecked());
+        });
+        addRow(r);
+    }
+
+    /** Riga che apre un indirizzo nel browser. */
+    private void link(String title, String summary, String url) {
+        Row r = new Row(title, summary);
+        r.setChevron();
+        r.setOnClickListener(v -> {
+            try {
+                startActivity(new android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url)));
+            } catch (Exception e) {
+                Ui.toast(this, "Nessun browser per aprire il link");
+            }
         });
         addRow(r);
     }

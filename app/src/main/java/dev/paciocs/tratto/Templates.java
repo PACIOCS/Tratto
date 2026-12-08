@@ -1440,6 +1440,83 @@ public final class Templates {
 
     // ================================================================== lavagna infinita
 
+    // ------------------------------------------------------------------ zone per il testo
+
+    /**
+     * Zona di un modello in cui scrivere (es. nel Cornell titolo, parole chiave, appunti, riassunto).
+     * Se step > 0 il testo si appoggia alle righe lineTop + k·step (k ≥ 1) dentro la zona.
+     */
+    public static final class Zone {
+        public final String name;
+        public final RectF r;
+        public final float lineTop, step;
+
+        Zone(String name, float l, float t, float rr, float b, float lineTop, float step) {
+            this.name = name; this.r = new RectF(l, t, rr, b); this.lineTop = lineTop; this.step = step;
+        }
+    }
+
+    /** Zone di testo del modello per una pagina w×h; lista vuota se il modello non ne ha. */
+    public static java.util.List<Zone> zones(int t, float w, float h) {
+        java.util.ArrayList<Zone> z = new java.util.ArrayList<>();
+        float mm = MM;
+        switch (t) {
+            case CORNELL: {
+                float head = 30 * mm, foot = h - 55 * mm, cue = 60 * mm;
+                z.add(new Zone("Titolo", 0, 0, w, head, head - 10 * mm, 10 * mm));
+                z.add(new Zone("Parole chiave", 0, head, cue, foot, head, 8 * mm));
+                z.add(new Zone("Appunti", cue, head, w, foot, head, 8 * mm));
+                z.add(new Zone("Riassunto", 0, foot, w, h, foot + 8 * mm, 8 * mm));
+                break;
+            }
+            case TWO_COL: {
+                float m = 10 * mm, top = 24 * mm, g = 8 * mm, colW = (w - 2 * m - g) / 2f;
+                z.add(new Zone("Titolo", m + 14 * mm, 6 * mm, w * 0.62f, 20 * mm, 16.8f * mm - 10 * mm, 10 * mm));
+                z.add(new Zone("Data", w * 0.66f + 11 * mm, 6 * mm, w - m, 20 * mm, 16.8f * mm - 10 * mm, 10 * mm));
+                z.add(new Zone("Colonna sinistra", m, top, m + colW, h - 10 * mm, top, 8 * mm));
+                z.add(new Zone("Colonna destra", w - m - colW, top, w - m, h - 10 * mm, top, 8 * mm));
+                break;
+            }
+            case SKETCH: {
+                float m = 12 * mm, step = 8 * mm, fb = h - m - 4 * step - 16 * mm;
+                z.add(new Zone("Disegno", m, m, w - m, fb, 0, 0));
+                z.add(new Zone("Titolo", m + 14 * mm, fb, w * 0.66f, fb + 12 * mm, fb + 10.8f * mm - 10 * mm, 10 * mm));
+                z.add(new Zone("Didascalia", m, fb + 12 * mm, w - m, h - m, fb + 12 * mm, step));
+                break;
+            }
+            case DIARY: {
+                float m = 10 * mm;
+                z.add(new Zone("Data", m + 16 * mm, 10 * mm, m + 70 * mm, 21 * mm, 18.8f * mm - 10 * mm, 10 * mm));
+                z.add(new Zone("Pagina di diario", m, 38 * mm, w - m, h - 10 * mm, 38 * mm, 8 * mm));
+                break;
+            }
+            case LETTER: {
+                float m = 25 * mm;
+                z.add(new Zone("Luogo e data", w - m - 62 * mm, 24 * mm, w - m, 35 * mm, 33 * mm - 9 * mm, 9 * mm));
+                z.add(new Zone("Testo", m, 41 * mm, w - m, h - 34 * mm, 41 * mm, 9 * mm));
+                z.add(new Zone("Firma", w - m - 62 * mm, h - 28 * mm, w - m, h - 14 * mm, h - 16 * mm - 9 * mm, 9 * mm));
+                break;
+            }
+            case FLASHCARD: {
+                float m = 12 * mm, gap = 14 * mm, cardH = (h - 2 * m - gap) / 2f;
+                for (int i = 0; i < 2; i++) {
+                    float y = m + i * (cardH + gap);
+                    String n = i == 0 ? " 1" : " 2";
+                    z.add(new Zone("Domanda" + n, m + 4 * mm, y + 13 * mm, w / 2f - 4 * mm, y + cardH - 6 * mm, 0, 0));
+                    z.add(new Zone("Risposta" + n, w / 2f + 4 * mm, y + 13 * mm, w - m - 4 * mm, y + cardH - 6 * mm, 0, 0));
+                }
+                break;
+            }
+        }
+        return z;
+    }
+
+    /** Zona che contiene il punto (x, y), oppure null. */
+    public static Zone zoneAt(int t, float w, float h, float x, float y) {
+        for (Zone z : zones(t, w, h)) if (z.r.contains(x, y)) return z;
+        return null;
+    }
+
     /** Vero se il modello è un motivo ripetibile all'infinito (adatto a drawRegion). */
     public static boolean isTileable(int t) {
         switch (t) {
