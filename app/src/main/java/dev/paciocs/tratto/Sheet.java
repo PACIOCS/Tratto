@@ -28,7 +28,7 @@ public final class Sheet {
         this.a = a;
         box = new LinearLayout(a);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(6), dp(6), dp(6), dp(6));
+        box.setPadding(dp(8), dp(8), dp(8), dp(8));
     }
 
     private int dp(float v) { return Ui.dp(a, v); }
@@ -38,7 +38,7 @@ public final class Sheet {
     public Sheet heading(String s) {
         TextView t = Ui.text(a, s, 12, Ui.MUTED);
         t.setTypeface(Ui.MEDIUM);
-        t.setPadding(dp(12), dp(box.getChildCount() == 0 ? 4 : 10), dp(12), dp(4));
+        t.setPadding(dp(12), dp(box.getChildCount() == 0 ? 4 : 12), dp(12), dp(4));
         box.addView(t);
         return this;
     }
@@ -47,7 +47,7 @@ public final class Sheet {
         View v = new View(a);
         v.setBackgroundColor(Ui.LINE);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, 1);
-        lp.setMargins(dp(12), dp(6), dp(12), dp(6));
+        lp.setMargins(dp(12), dp(8), dp(12), dp(8));
         box.addView(v, lp);
         return this;
     }
@@ -61,21 +61,21 @@ public final class Sheet {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(44));
-        row.setPadding(dp(12), dp(6), dp(12), dp(6));
-        if (on) row.setBackground(Ui.round(Ui.ACCENT_SOFT, dp(10)));
-        row.setForeground(new RippleDrawable(ColorStateList.valueOf(Ui.dark ? 0x33FFFFFF : 0x1F000000), null, Ui.round(0xFFFFFFFF, dp(10))));
+        row.setPadding(dp(12), dp(8), dp(12), dp(8));
+        // raggio delle righe = raggio del pannello (16) meno il suo margine interno (8)
+        if (on) row.setBackground(Ui.round(Ui.ACCENT_SOFT, dp(8)));
+        row.setForeground(Ui.ripple(null, Ui.round(0xFFFFFFFF, dp(8))));
         int col = danger ? Ui.DANGER : on ? Ui.ACCENT : Ui.INK;
         if (icon != null) {
             View ic = new View(a);
             ic.setBackground(icon(icon, danger ? Ui.DANGER : on ? Ui.ACCENT : Ui.MUTED));
-            LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(dp(20), dp(20));
-            il.rightMargin = dp(14);
+            LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(dp(18), dp(18));
+            il.rightMargin = dp(12);
             row.addView(ic, il);
         }
         LinearLayout texts = new LinearLayout(a);
         texts.setOrientation(LinearLayout.VERTICAL);
-        TextView t = Ui.text(a, title, 15, col);
-        if (on) t.setTypeface(Ui.MEDIUM);
+        TextView t = Ui.text(a, title, 14, col);
         texts.addView(t);
         if (sub != null) texts.addView(Ui.text(a, sub, 12, Ui.MUTED));
         row.addView(texts, new LinearLayout.LayoutParams(0, -2, 1f));
@@ -103,13 +103,13 @@ public final class Sheet {
         sv.setVerticalScrollBarEnabled(false);
         pw = new PopupWindow(sv, dp(width), ViewGroup.LayoutParams.WRAP_CONTENT, true);
         pw.setOutsideTouchable(true);
-        pw.setElevation(dp(12));
+        pw.setElevation(dp(8));
         pw.setBackgroundDrawable(new ColorDrawable(0));
         // allineato al bordo dell'ancora più vicino al centro dello schermo
         int[] loc = new int[2];
         anchor.getLocationInWindow(loc);
         boolean right = loc[0] + anchor.getWidth() / 2 > a.getWindow().getDecorView().getWidth() / 2;
-        pw.showAsDropDown(anchor, 0, dp(6), right ? Gravity.END : Gravity.START);
+        pw.showAsDropDown(anchor, 0, dp(8), right ? Gravity.END : Gravity.START);
         return pw;
     }
 

@@ -29,7 +29,7 @@ public class ZoomPadView extends View {
         guide.setStrokeWidth(1.5f * density);
         guide.setColor(0x662F5D8A);
         guide.setPathEffect(new DashPathEffect(new float[]{6 * density, 5 * density}, 0));
-        setBackgroundColor(0xFFE7E2D8);
+        setBackgroundColor(Ui.WORKSPACE);
     }
 
     @Override protected void onSizeChanged(int w, int h, int ow, int oh) {

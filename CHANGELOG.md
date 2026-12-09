@@ -7,6 +7,7 @@
 - **Lavagna: niente più appunti persi:** se aprendo una lavagna nel punto inquadrato non c'è niente di scritto (o la apri per la prima volta con questa versione), la vista si sposta da sola sugli appunti e li inquadra tutti. Dal menu ⋮ c'è anche «Mostra tutti gli appunti», per ritrovarli in qualsiasi momento.
 - **Lazo libero o a rettangolo:** quando scegli il lazo, accanto compaiono i due pulsanti per selezionare a mano libera o tracciando un rettangolo; la scelta resta per le volte successive.
 - **Formattare una sola parola:** seleziona una parte del testo (o metti il cursore dentro una parola) e grassetto, corsivo, sottolineato, barrato, evidenziato, colore e grandezza cambiano solo lì. Senza selezione valgono per tutta la casella, come prima.
+- **Grafica più ordinata:** spaziature, grandezze del testo, icone e angoli arrotondati resi coerenti in tutta l'app; il blu resta solo per ciò che è selezionato o per l'azione principale, nel tema scuro il testo sui pulsanti blu è più leggibile, la lente non resta più beige al buio e la dock torna al suo posto senza rimbalzo.
 
 #### Correzioni
 - **Linee dritte anche lunghe:** tenendo ferma la penna alla fine di una linea lunga, la linea non veniva più raddrizzata, perché a mano le linee lunghe vengono un po' ad arco. Ora si riconosce anche lunga e un po' incurvata, e non la rovinano né gli uncini all'inizio o alla fine né il tremolio della penna tenuta ferma.

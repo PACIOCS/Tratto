@@ -17,7 +17,7 @@
         <item name="android:colorPrimary">#FF1C1C1F</item>
         <item name="android:colorPrimaryDark">#FF1C1C1F</item>
         <item name="android:colorControlActivated">#FF79A8F2</item>
-        <item name="android:colorControlHighlight">#33FFFFFF</item>
+        <item name="android:colorControlHighlight">#29FFFFFF</item>
         <item name="android:textColorHighlight">#5579A8F2</item>
         <item name="android:alertDialogTheme">@style/Tratto.Dialog.Dark</item>
         <item name="android:dialogTheme">@style/Tratto.Dialog.Dark</item>
@@ -49,27 +49,27 @@
 
     <style name="Tratto.DialogTitle.Light" parent="@android:style/TextAppearance.Material.DialogWindowTitle">
         <item name="android:textColor">#FF1C1C1F</item>
-        <item name="android:textSize">19sp</item>
+        <item name="android:textSize">20sp</item>
         <item name="android:fontFamily">sans-serif-medium</item>
     </style>
 
     <style name="Tratto.DialogTitle.Dark" parent="@android:style/TextAppearance.Material.DialogWindowTitle">
         <item name="android:textColor">#FFECECEF</item>
-        <item name="android:textSize">19sp</item>
+        <item name="android:textSize">20sp</item>
         <item name="android:fontFamily">sans-serif-medium</item>
     </style>
 
     <style name="Tratto.DialogButton.Light" parent="@android:style/Widget.Material.Button.Borderless.Colored">
         <item name="android:textColor">#FF1E63C4</item>
         <item name="android:textAllCaps">false</item>
-        <item name="android:textSize">15sp</item>
+        <item name="android:textSize">14sp</item>
         <item name="android:fontFamily">sans-serif-medium</item>
     </style>
 
     <style name="Tratto.DialogButton.Dark" parent="@android:style/Widget.Material.Button.Borderless.Colored">
         <item name="android:textColor">#FF79A8F2</item>
         <item name="android:textAllCaps">false</item>
-        <item name="android:textSize">15sp</item>
+        <item name="android:textSize">14sp</item>
         <item name="android:fontFamily">sans-serif-medium</item>
     </style>
 </resources>

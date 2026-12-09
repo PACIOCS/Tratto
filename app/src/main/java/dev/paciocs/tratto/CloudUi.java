@@ -128,9 +128,9 @@ public final class CloudUi {
     }
 
     private static TextView heading(Activity a, String s) {
-        TextView t = Ui.text(a, s, 12, Ui.MUTED);
+        TextView t = Ui.text(a, s, 14, Ui.MUTED);
         t.setTypeface(Ui.MEDIUM);
-        t.setPadding(dp(a, 12), dp(a, 14), dp(a, 12), dp(a, 4));
+        t.setPadding(dp(a, 12), dp(a, 16), dp(a, 12), dp(a, 4));
         return t;
     }
 
@@ -140,7 +140,7 @@ public final class CloudUi {
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setMinimumHeight(dp(a, 48));
-        row.setPadding(dp(a, 12), dp(a, 6), dp(a, 12), dp(a, 6));
+        row.setPadding(dp(a, 12), dp(a, 8), dp(a, 12), dp(a, 8));
         if (on) row.setBackground(Ui.round(Ui.ACCENT_SOFT, dp(a, 10)));
         View dot = new View(a) {
             final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
@@ -154,11 +154,11 @@ public final class CloudUi {
             }
         };
         LinearLayout.LayoutParams dl = new LinearLayout.LayoutParams(dp(a, 20), dp(a, 20));
-        dl.rightMargin = dp(a, 14);
+        dl.rightMargin = dp(a, 16);
         row.addView(dot, dl);
         LinearLayout texts = new LinearLayout(a);
         texts.setOrientation(LinearLayout.VERTICAL);
-        TextView t = Ui.text(a, title, 15, on ? Ui.ACCENT : Ui.INK);
+        TextView t = Ui.text(a, title, 16, on ? Ui.ACCENT : Ui.INK);
         if (on) t.setTypeface(Ui.MEDIUM);
         texts.addView(t);
         if (sub != null) texts.addView(Ui.text(a, sub, 12, Ui.MUTED));
@@ -174,7 +174,7 @@ public final class CloudUi {
         final TextView msg;
 
         Busy(Activity a, String title) {
-            msg = Ui.text(a, "", 15, Ui.INK);
+            msg = Ui.text(a, "", 16, Ui.INK);
             msg.setPadding(dp(a, 24), dp(a, 8), dp(a, 24), dp(a, 8));
             d = new AlertDialog.Builder(a).setTitle(title).setView(msg).setCancelable(false).show();
         }

@@ -104,7 +104,7 @@ public class PaperPicker extends LinearLayout {
     }
 
     private TextView header(String s) {
-        TextView t = Ui.text(getContext(), s, 13, Ui.MUTED);
+        TextView t = Ui.text(getContext(), s, 12, Ui.MUTED);
         t.setTypeface(Ui.MEDIUM);
         LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
         lp.topMargin = dp(20);
@@ -115,8 +115,7 @@ public class PaperPicker extends LinearLayout {
 
     private TextView chip(String s, boolean on) {
         TextView t = Ui.text(getContext(), s, 14, on ? Ui.ACCENT : Ui.INK);
-        t.setTypeface(on ? Ui.MEDIUM : android.graphics.Typeface.DEFAULT);
-        t.setPadding(dp(14), dp(8), dp(14), dp(8));
+        t.setPadding(dp(12), dp(8), dp(12), dp(8));
         t.setSingleLine(true);
         t.setBackground(on ? Ui.round(Ui.ACCENT_SOFT, dp(18)) : Ui.outline(0x00000000, Ui.LINE, dp(1), dp(18)));
         LayoutParams lp = new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT);
@@ -168,7 +167,7 @@ public class PaperPicker extends LinearLayout {
             item.setOrientation(VERTICAL);
             item.setGravity(Gravity.CENTER_HORIZONTAL);
             item.addView(new Swatch(getContext(), color, on), new LayoutParams(dp(40), dp(40)));
-            TextView n = Ui.text(getContext(), Templates.PAPER_NAMES[i], 11, on ? Ui.ACCENT : Ui.MUTED);
+            TextView n = Ui.text(getContext(), Templates.PAPER_NAMES[i], 12, on ? Ui.INK : Ui.MUTED);
             n.setGravity(Gravity.CENTER);
             n.setMaxLines(2);
             n.setEllipsize(TextUtils.TruncateAt.END);
@@ -284,7 +283,7 @@ public class PaperPicker extends LinearLayout {
             name.setMaxLines(2);
             name.setEllipsize(TextUtils.TruncateAt.END);
             LayoutParams nl = new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT);
-            nl.topMargin = dp(6);
+            nl.topMargin = dp(8);
             addView(name, nl);
             setContentDescription(p.name);
             setOnClickListener(v -> pick(preset));
@@ -293,8 +292,7 @@ public class PaperPicker extends LinearLayout {
 
         void refresh() {
             boolean on = chosen(preset);
-            name.setTextColor(on ? Ui.ACCENT : Ui.MUTED);
-            name.setTypeface(on ? Ui.MEDIUM : android.graphics.Typeface.DEFAULT);
+            name.setTextColor(on ? Ui.INK : Ui.MUTED);
             setSelected(on);
             preview.invalidate();
         }
@@ -348,7 +346,7 @@ public class PaperPicker extends LinearLayout {
             if (w <= 0 || h <= 0) return;
             boolean on = chosen(preset);
             float sw = on ? dp(2) : Math.max(1, dp(1));
-            float rad = dp(6);
+            float rad = dp(8);
             Bitmap b = bitmap(w, h);
             bmpPaint.setShader(new BitmapShader(b, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP));
             r.set(0, 0, w, h);
@@ -374,7 +372,7 @@ public class PaperPicker extends LinearLayout {
 
         @Override protected void onDraw(Canvas c) {
             float cx = getWidth() / 2f, cy = getHeight() / 2f, R = Math.min(cx, cy);
-            float inner = on ? R - dp(5) : R - dp(3);
+            float inner = on ? R - dp(6) : R - dp(4);
             p.setStyle(Paint.Style.FILL);
             p.setColor(color);
             c.drawCircle(cx, cy, inner, p);

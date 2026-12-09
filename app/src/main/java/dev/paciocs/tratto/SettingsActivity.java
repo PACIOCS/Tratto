@@ -7,7 +7,6 @@ import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.RectF;
 import android.graphics.drawable.GradientDrawable;
-import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -64,7 +63,7 @@ public class SettingsActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(6), 0, dp(16), 0);
+        bar.setPadding(dp(4), 0, dp(16), 0);
         bar.setBackgroundColor(Ui.BAR);
         IconButton back = new IconButton(this, "back");
         back.setContentDescription("Indietro");
@@ -253,7 +252,7 @@ public class SettingsActivity extends Activity {
         license.setClickable(false);
         license.setForeground(null);
         addRow(license);
-        TextView footer = Ui.text(this, "Tratto · appunti a mano · fatto da PACIOCS", 13, Ui.FAINT);
+        TextView footer = Ui.text(this, "Tratto · appunti a mano · fatto da PACIOCS", 12, Ui.FAINT);
         footer.setGravity(Gravity.CENTER_HORIZONTAL);
         LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -363,8 +362,8 @@ public class SettingsActivity extends Activity {
         e.setText(Settings.noteName(c));
         e.setSelection(e.getText().length());
         box.addView(e);
-        TextView preview = Ui.text(this, "", 13, Ui.MUTED);
-        preview.setPadding(dp(4), dp(6), dp(4), dp(12));
+        TextView preview = Ui.text(this, "", 14, Ui.MUTED);
+        preview.setPadding(dp(4), dp(8), dp(4), dp(12));
         box.addView(preview);
         Runnable upd = () -> preview.setText("Esempio: " + Settings.formatNoteName(e.getText().toString(), "Matematica", new java.util.Date()));
         upd.run();
@@ -380,9 +379,9 @@ public class SettingsActivity extends Activity {
         hint.setPadding(dp(4), 0, dp(4), dp(8));
         box.addView(hint);
         for (String[] t : Settings.NAME_TAGS) {
-            TextView chip = Ui.text(this, t[0] + "  " + t[2], 13, Ui.INK);
+            TextView chip = Ui.text(this, t[0] + "  " + t[2], 14, Ui.INK);
             chip.setPadding(dp(12), dp(8), dp(12), dp(8));
-            chip.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(16)));
+            chip.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(8)));
             chip.setOnClickListener(v -> {
                 int st = Math.max(0, e.getSelectionStart()), en = Math.max(0, e.getSelectionEnd());
                 e.getText().replace(Math.min(st, en), Math.max(st, en), t[0]);
@@ -410,12 +409,12 @@ public class SettingsActivity extends Activity {
     }
 
     private void section(String label) {
-        TextView t = Ui.text(this, label, 13, Ui.MUTED);
+        TextView t = Ui.text(this, label, 14, Ui.MUTED);
         t.setTypeface(Ui.MEDIUM);
         t.setPadding(dp(16), 0, dp(16), 0);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT);
-        lp.topMargin = content.getChildCount() == 0 ? dp(16) : dp(28);
+        lp.topMargin = content.getChildCount() == 0 ? dp(16) : dp(24);
         lp.bottomMargin = dp(8);
         content.addView(t, lp);
 
@@ -446,8 +445,8 @@ public class SettingsActivity extends Activity {
         s.setFocusable(false);
         s.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         int[][] states = {{android.R.attr.state_checked}, {}};
-        s.setThumbTintList(new ColorStateList(states, new int[]{Ui.ACCENT, Ui.dark ? 0xFFB8B8BE : 0xFFFAFAFA}));
-        s.setTrackTintList(new ColorStateList(states, new int[]{Ui.ACCENT, Ui.dark ? 0xFF5A5A62 : 0xFFB8B8BE}));
+        s.setThumbTintList(new ColorStateList(states, new int[]{Ui.ACCENT, Ui.dark ? Ui.MUTED : Ui.SURFACE}));
+        s.setTrackTintList(new ColorStateList(states, new int[]{Ui.ACCENT, Ui.FAINT}));
         r.setControl(s);
         r.setAccessibilityDelegate(new View.AccessibilityDelegate() {
             @Override
@@ -509,7 +508,7 @@ public class SettingsActivity extends Activity {
             LinearLayout box = new LinearLayout(this);
             box.setOrientation(LinearLayout.VERTICAL);
             box.setPadding(dp(24), dp(8), dp(24), 0);
-            TextView value = Ui.text(this, format.apply(get.getAsInt()), 28, Ui.INK);
+            TextView value = Ui.text(this, format.apply(get.getAsInt()), 24, Ui.INK);
             value.setTypeface(Ui.MEDIUM);
             value.setGravity(Gravity.CENTER_HORIZONTAL);
             box.addView(value, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -524,8 +523,8 @@ public class SettingsActivity extends Activity {
             blp.topMargin = dp(12);
             box.addView(bar, blp);
             LinearLayout ends = new LinearLayout(this);
-            TextView lo = Ui.text(this, format.apply(min), 13, Ui.MUTED);
-            TextView hi = Ui.text(this, format.apply(max), 13, Ui.MUTED);
+            TextView lo = Ui.text(this, format.apply(min), 12, Ui.MUTED);
+            TextView hi = Ui.text(this, format.apply(max), 12, Ui.MUTED);
             hi.setGravity(Gravity.END);
             ends.addView(lo, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
             ends.addView(hi, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
@@ -561,18 +560,18 @@ public class SettingsActivity extends Activity {
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
             setMinimumHeight(dp(56));
-            setPadding(dp(16), dp(10), dp(12), dp(10));
+            setPadding(dp(16), dp(12), dp(12), dp(12));
             setClickable(true);
             setFocusable(true);
             GradientDrawable mask = new GradientDrawable();
             mask.setColor(0xFFFFFFFF);
-            setForeground(new RippleDrawable(ColorStateList.valueOf(Ui.dark ? 0x29FFFFFF : 0x1F000000), null, mask));
+            setForeground(Ui.ripple(null, mask));
 
             LinearLayout texts = new LinearLayout(getContext());
             texts.setOrientation(VERTICAL);
             title = Ui.text(getContext(), t, 16, Ui.INK);
             texts.addView(title);
-            summary = Ui.text(getContext(), s == null ? "" : s, 13, Ui.MUTED);
+            summary = Ui.text(getContext(), s == null ? "" : s, 14, Ui.MUTED);
             summary.setPadding(0, dp(2), 0, 0);
             summary.setVisibility(s == null ? GONE : VISIBLE);
             texts.addView(summary);
@@ -603,7 +602,7 @@ public class SettingsActivity extends Activity {
         }
 
         void setChevron() {
-            View chev = new Glyph(getContext(), "chevron_right", Ui.FAINT);
+            View chev = new Glyph(getContext(), "chevron_right", Ui.MUTED);
             LayoutParams lp = new LayoutParams(dp(20), dp(20));
             lp.leftMargin = dp(4);
             right.addView(chev, lp);

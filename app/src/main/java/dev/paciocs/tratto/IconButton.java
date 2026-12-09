@@ -33,7 +33,7 @@ public class IconButton extends View {
         super(ctx);
         this.icon = icon;
         defaultSize = Ui.dp(ctx, 44);
-        iconSize = Ui.dp(ctx, 24);
+        iconSize = Ui.dp(ctx, 20);
         radius = Ui.dp(ctx, 10);
         inset = Ui.dp(ctx, 2);
 
@@ -52,7 +52,7 @@ public class IconButton extends View {
         GradientDrawable mask = new GradientDrawable();
         mask.setColor(0xFFFFFFFF);
         mask.setCornerRadius(radius);
-        setForeground(new RippleDrawable(ColorStateList.valueOf((Ui.dark ? 0x33FFFFFF : 0x22000000)), null, mask));
+        setForeground(Ui.ripple(null, mask));
     }
 
     public void setIcon(String name) {

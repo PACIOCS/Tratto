@@ -38,7 +38,7 @@ public final class WhatsNew {
             if (fresh && !major) return;
             String md = sections(a, name, fresh ? null : seenName);
             if (md.isEmpty()) return;
-            show(a, major ? "Benvenuto in Tratto " + name + "!" : "Novità di Tratto " + name, md, null);
+            show(a, major ? "Benvenuto in Tratto " + name : "Novità di Tratto " + name, md, null);
         } catch (Exception e) {
             e.printStackTrace();
         }
@@ -123,7 +123,7 @@ public final class WhatsNew {
         float d = a.getResources().getDisplayMetrics().density;
         TextView t = new TextView(a);
         t.setText(Markdown.render(md, Ui.INK, Ui.MUTED, Ui.dark ? 0xFF2A2A2F : 0xFFF0F0F3, d));
-        t.setTextSize(15);
+        t.setTextSize(14);
         t.setLineSpacing(0, 1.15f);
         t.setTextColor(Ui.INK);
         int pad = (int) (24 * d);

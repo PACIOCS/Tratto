@@ -23,7 +23,7 @@ public final class Markdown {
         if (md == null) return out;
         String[] lines = md.replace("\r", "").split("\n", -1);
         boolean inCode = false;
-        int indentPx = Math.round(18 * density);
+        int indentPx = Math.round(16 * density);
         for (int li = 0; li < lines.length; li++) {
             String line = lines[li];
             String trimmed = line.trim();
@@ -48,9 +48,10 @@ public final class Markdown {
                 if (out.length() > 0 && !endsWithBlank(out)) out.append('\n');
                 start = out.length();
                 inline(out, trimmed.substring(h + 1).trim(), codeBg);
-                float size = h == 1 ? 1.35f : h == 2 ? 1.22f : 1.1f;
-                out.setSpan(new RelativeSizeSpan(size), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                out.setSpan(new StyleSpan(Typeface.BOLD), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                float size = h == 1 ? 1.25f : h == 2 ? 1.125f : 1f;
+                if (size != 1f) out.setSpan(new RelativeSizeSpan(size), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                // Titoli a peso 500: la gerarchia la fanno dimensione e peso medio, non il grassetto.
+                out.setSpan(new TypefaceSpan(Ui.MEDIUM), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 out.append('\n');
                 continue;
             }
@@ -75,7 +76,6 @@ public final class Markdown {
             if (trimmed.startsWith("> ")) {
                 inline(out, trimmed.substring(2), codeBg);
                 out.setSpan(new ForegroundColorSpan(muted), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
-                out.setSpan(new StyleSpan(Typeface.ITALIC), start, out.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
                 out.setSpan(new LeadingMarginSpan.Standard(indentPx), start, out.length(), Spanned.SPAN_INCLUSIVE_EXCLUSIVE);
                 out.append('\n');
                 continue;

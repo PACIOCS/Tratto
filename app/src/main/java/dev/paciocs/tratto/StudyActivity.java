@@ -129,7 +129,7 @@ public class StudyActivity extends Activity {
         back.setContentDescription("Indietro");
         back.setOnClickListener(v -> finish());
         bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        titleView = Ui.text(this, "", 17, Ui.INK);
+        titleView = Ui.text(this, "", 16, Ui.INK);
         titleView.setTypeface(Ui.MEDIUM);
         titleView.setSingleLine(true);
         titleView.setEllipsize(TextUtils.TruncateAt.END);
@@ -224,7 +224,7 @@ public class StudyActivity extends Activity {
         input.setHintTextColor(Ui.FAINT);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
         input.setMaxLines(6);
-        input.setPadding(dp(16), dp(10), dp(16), dp(10));
+        input.setPadding(dp(16), dp(12), dp(16), dp(12));
         input.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(22)));
         inRow.addView(input, new LinearLayout.LayoutParams(0, -2, 1f));
         sendBtn = new IconButton(this, "arrow_right");
@@ -255,14 +255,13 @@ public class StudyActivity extends Activity {
         TextView t = Ui.text(this, label, 14, Ui.INK);
         t.setSingleLine(true);
         t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setPadding(dp(12), 0, dp(14), 0);
+        t.setPadding(dp(12), 0, dp(16), 0);
         t.setCompoundDrawablePadding(dp(8));
         android.graphics.drawable.Drawable d = Sheet.icon(icon, Ui.MUTED);
-        d.setBounds(0, 0, dp(18), dp(18));
+        d.setBounds(0, 0, dp(16), dp(16));
         t.setCompoundDrawablesRelative(d, null, null, null);
         t.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(18)));
-        t.setForeground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(Ui.dark ? 0x33FFFFFF : 0x1F000000), null, Ui.round(0xFFFFFFFF, dp(18))));
+        t.setForeground(Ui.ripple(null, Ui.round(0xFFFFFFFF, dp(18))));
         t.setOnClickListener(v -> { if (!busy) r.run(); });
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(36));
         lp.rightMargin = dp(8);
@@ -305,21 +304,21 @@ public class StudyActivity extends Activity {
         l.setGravity(Gravity.CENTER_HORIZONTAL);
         l.setPadding(0, dp(48), 0, dp(24));
         View ic = new View(this);
-        ic.setBackground(Sheet.icon("sparkle", Ui.ACCENT));
+        ic.setBackground(Sheet.icon("pages", Ui.MUTED));
         l.addView(ic, new LinearLayout.LayoutParams(dp(40), dp(40)));
-        TextView t = Ui.text(this, "Cosa vuoi studiare?", 22, Ui.INK);
+        TextView t = Ui.text(this, "Cosa vuoi studiare?", 20, Ui.INK);
         t.setTypeface(Ui.MEDIUM);
         t.setPadding(0, dp(16), 0, dp(8));
         l.addView(t);
         String sub = chat.hasNote()
-                ? "Usa gli strumenti qui sotto o fai una domanda: Gemini legge le pagine scelte, anche la scrittura a mano."
-                : "Fai una domanda, oppure scegli una nota in alto per lavorare sui tuoi appunti.";
-        TextView s = Ui.text(this, sub, 15, Ui.MUTED);
+                ? "Usa gli strumenti qui sotto o fai una domanda: Gemini legge le pagine scelte, anche la scrittura a mano"
+                : "Fai una domanda, oppure scegli una nota in alto per lavorare sui tuoi appunti";
+        TextView s = Ui.text(this, sub, 14, Ui.MUTED);
         s.setGravity(Gravity.CENTER);
         s.setMaxWidth(dp(440));
         l.addView(s);
         if (!Gemini.configured(this)) {
-            TextView k = Ui.text(this, "Imposta la chiave API di Gemini", 15, Ui.ACCENT);
+            TextView k = Ui.text(this, "Imposta la chiave API di Gemini", 14, Ui.ACCENT);
             k.setTypeface(Ui.MEDIUM);
             k.setPadding(dp(16), dp(20), dp(16), dp(8));
             k.setOnClickListener(v -> askKey(null));
@@ -339,14 +338,14 @@ public class StudyActivity extends Activity {
             wrap.setGravity(Gravity.END);
             TextView t = Ui.text(this, m.text, 16, Ui.INK);
             t.setTextIsSelectable(true);
-            t.setPadding(dp(16), dp(10), dp(16), dp(10));
-            t.setBackground(Ui.round(Ui.ACCENT_SOFT, dp(18)));
+            t.setPadding(dp(16), dp(12), dp(16), dp(12));
+            t.setBackground(Ui.round(Ui.ACCENT_SOFT, dp(16)));
             t.setMaxWidth(dp(560));
             wrap.addView(t, new LinearLayout.LayoutParams(-2, -2));
             return wrap;
         }
         if (m.error) {
-            TextView t = Ui.text(this, m.text, 15, Ui.DANGER);
+            TextView t = Ui.text(this, m.text, 14, Ui.DANGER);
             wrap.addView(t);
             if (index == chat.messages.size() - 1) {
                 LinearLayout acts = actionRow();
@@ -385,16 +384,15 @@ public class StudyActivity extends Activity {
     }
 
     private TextView action(String icon, String label, Runnable r) {
-        TextView t = Ui.text(this, label, 13, Ui.MUTED);
+        TextView t = Ui.text(this, label, 12, Ui.MUTED);
         t.setSingleLine(true);
         t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setPadding(dp(8), 0, dp(10), 0);
-        t.setCompoundDrawablePadding(dp(6));
+        t.setPadding(dp(8), 0, dp(12), 0);
+        t.setCompoundDrawablePadding(dp(4));
         android.graphics.drawable.Drawable d = Sheet.icon(icon, Ui.MUTED);
         d.setBounds(0, 0, dp(16), dp(16));
         t.setCompoundDrawablesRelative(d, null, null, null);
-        t.setBackground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(Ui.dark ? 0x33FFFFFF : 0x1F000000), null, Ui.round(0xFFFFFFFF, dp(8))));
+        t.setBackground(Ui.ripple(null, Ui.round(0xFFFFFFFF, dp(8))));
         t.setOnClickListener(v -> r.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(32));
         lp.rightMargin = dp(4);
@@ -406,7 +404,7 @@ public class StudyActivity extends Activity {
     private View deckCard(StudyStore.Message m) {
         StudyStore.Deck d = m.data == null ? null : study.loadDeck(m.data);
         LinearLayout c = card();
-        if (d == null) { c.addView(Ui.text(this, "Mazzo eliminato", 15, Ui.MUTED)); return c; }
+        if (d == null) { c.addView(Ui.text(this, "Mazzo eliminato", 14, Ui.MUTED)); return c; }
         c.addView(cardTitle("copy", d.title));
         c.addView(Ui.text(this, d.cards.size() + " flashcard · " + d.dueCount() + " da ripassare · " + d.learned() + " imparate", 14, Ui.MUTED));
         LinearLayout acts = actionRow();
@@ -420,7 +418,7 @@ public class StudyActivity extends Activity {
     private View quizCard(int index, StudyStore.Message m) {
         LinearLayout c = card();
         JSONObject q;
-        try { q = new JSONObject(m.data); } catch (Exception e) { c.addView(Ui.text(this, "Quiz non leggibile", 15, Ui.MUTED)); return c; }
+        try { q = new JSONObject(m.data); } catch (Exception e) { c.addView(Ui.text(this, "Quiz non leggibile", 14, Ui.MUTED)); return c; }
         JSONArray qs = q.optJSONArray("questions");
         int n = qs == null ? 0 : qs.length();
         c.addView(cardTitle("checklist", q.optString("title", "Quiz")));
@@ -437,17 +435,17 @@ public class StudyActivity extends Activity {
     private LinearLayout card() {
         LinearLayout c = new LinearLayout(this);
         c.setOrientation(LinearLayout.VERTICAL);
-        c.setPadding(dp(16), dp(14), dp(16), dp(12));
-        c.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(14)));
+        c.setPadding(dp(16), dp(12), dp(16), dp(12));
+        c.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(12)));
         c.setLayoutParams(new LinearLayout.LayoutParams(-1, -2));
         return c;
     }
 
     private TextView cardTitle(String icon, String s) {
-        TextView t = Ui.text(this, s, 17, Ui.INK);
+        TextView t = Ui.text(this, s, 16, Ui.INK);
         t.setTypeface(Ui.MEDIUM);
-        t.setCompoundDrawablePadding(dp(10));
-        android.graphics.drawable.Drawable d = Sheet.icon(icon, Ui.ACCENT);
+        t.setCompoundDrawablePadding(dp(8));
+        android.graphics.drawable.Drawable d = Sheet.icon(icon, Ui.MUTED);
         d.setBounds(0, 0, dp(20), dp(20));
         t.setCompoundDrawablesRelative(d, null, null, null);
         t.setPadding(0, 0, 0, dp(4));
@@ -455,7 +453,7 @@ public class StudyActivity extends Activity {
     }
 
     private TextView primary(String label, Runnable r) {
-        TextView t = Ui.text(this, label, 14, 0xFFFFFFFF);
+        TextView t = Ui.text(this, label, 14, Ui.ON_ACCENT);
         t.setTypeface(Ui.MEDIUM);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(16), 0, dp(16), 0);
@@ -528,7 +526,7 @@ public class StudyActivity extends Activity {
                         main.post(() -> showStreaming(soFar));
                     });
                     main.post(() -> {
-                        a.text = full.isEmpty() ? (cancel.get() ? "(interrotto)" : "Nessuna risposta.") : full;
+                        a.text = full.isEmpty() ? (cancel.get() ? "(interrotto)" : "Nessuna risposta") : full;
                         finish(a);
                     });
                 } catch (Throwable e) {
@@ -743,11 +741,11 @@ public class StudyActivity extends Activity {
         box.setGravity(Gravity.CENTER_VERTICAL);
         box.setPadding(dp(24), dp(8), dp(24), 0);
         EditText from = numberField(chat.pageFrom + 1), to = numberField(chat.pageTo + 1);
-        box.addView(Ui.text(this, "Da", 15, Ui.INK));
+        box.addView(Ui.text(this, "Da", 16, Ui.INK));
         box.addView(from, new LinearLayout.LayoutParams(dp(72), -2));
-        box.addView(Ui.text(this, "a", 15, Ui.INK));
+        box.addView(Ui.text(this, "a", 16, Ui.INK));
         box.addView(to, new LinearLayout.LayoutParams(dp(72), -2));
-        box.addView(Ui.text(this, "di " + pc, 15, Ui.MUTED));
+        box.addView(Ui.text(this, "di " + pc, 16, Ui.MUTED));
         new AlertDialog.Builder(this).setTitle("Pagine da usare").setView(box)
                 .setPositiveButton("Usa", (d, w) -> {
                     int f = parse(from, 1) - 1, t = parse(to, f + 1) - 1;
@@ -831,7 +829,7 @@ public class StudyActivity extends Activity {
 
     private void offerOpen(Note n, String msg) {
         if (isDestroyed()) return;
-        new AlertDialog.Builder(this).setTitle(msg).setMessage("«" + n.title + "» è nella libreria.")
+        new AlertDialog.Builder(this).setTitle(msg).setMessage("«" + n.title + "» è nella libreria")
                 .setPositiveButton("Apri", (d, w) -> startActivity(new Intent(this, EditorActivity.class).putExtra("noteId", n.id)))
                 .setNegativeButton("Chiudi", null).show();
     }
@@ -969,7 +967,7 @@ public class StudyActivity extends Activity {
 
     private void fillChats(LinearLayout list, Runnable onPick, Runnable refill) {
         ArrayList<StudyStore.Chat> chats = study.listChats();
-        if (chats.isEmpty()) { list.addView(sideEmpty("Le conversazioni compaiono qui, con tutto lo storico.")); return; }
+        if (chats.isEmpty()) { list.addView(sideEmpty("Le conversazioni compaiono qui, con tutto lo storico")); return; }
         for (StudyStore.Chat c : chats) {
             String sub = (c.noteTitle.isEmpty() ? "Domande libere" : c.noteTitle) + " · " + dateFmt.format(new Date(c.updated));
             View row = sideRow(kindIcon(c), c.title, sub, c.id.equals(chat.id));
@@ -1009,7 +1007,7 @@ public class StudyActivity extends Activity {
 
     private void fillDecks(LinearLayout list, Runnable onPick, Runnable refill) {
         ArrayList<StudyStore.Deck> decks = study.listDecks();
-        if (decks.isEmpty()) { list.addView(sideEmpty("Crea un mazzo con lo strumento Flashcard: lo ripassi qui con la ripetizione dilazionata.")); return; }
+        if (decks.isEmpty()) { list.addView(sideEmpty("Crea un mazzo con lo strumento Flashcard: lo ripassi qui con la ripetizione dilazionata")); return; }
         for (StudyStore.Deck d : decks) {
             int due = d.dueCount();
             String sub = d.cards.size() + " carte · " + (due > 0 ? due + " da ripassare" : "tutto ripassato");
@@ -1033,16 +1031,15 @@ public class StudyActivity extends Activity {
         r.setPadding(dp(12), dp(8), dp(12), dp(8));
         r.setMinimumHeight(dp(52));
         if (on) r.setBackground(Ui.round(Ui.ACCENT_SOFT, dp(10)));
-        r.setForeground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(Ui.dark ? 0x33FFFFFF : 0x1F000000), null, Ui.round(0xFFFFFFFF, dp(10))));
+        r.setForeground(Ui.ripple(null, Ui.round(0xFFFFFFFF, dp(10))));
         View ic = new View(this);
         ic.setBackground(Sheet.icon(icon, on ? Ui.ACCENT : Ui.MUTED));
-        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(dp(18), dp(18));
+        LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(dp(20), dp(20));
         il.rightMargin = dp(12);
         r.addView(ic, il);
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        TextView t = Ui.text(this, title, 15, on ? Ui.ACCENT : Ui.INK);
+        TextView t = Ui.text(this, title, 14, on ? Ui.ACCENT : Ui.INK);
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
         texts.addView(t);

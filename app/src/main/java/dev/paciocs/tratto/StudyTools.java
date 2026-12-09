@@ -318,19 +318,18 @@ public final class StudyTools {
         Note n = store.createWhiteboard("Mappa · " + m.optString("center", "concetti"), "", Templates.DOTS_BIG, 0xFFFFFFFF);
         Page p = n.pages.get(0);
         float cx = p.w / 2f, cy = p.h / 2f;
-        int accent = 0xFF1E63C4, ink = 0xFF1B1B1F, line = 0xFF8FA8C4;
+        // Carta e inchiostro: accento solo per il concetto centrale, ardesia per i rami, inchiostro per le voci.
+        int accent = 0xFF1E63C4, slate = 0xFF4A5566, ink = 0xFF1B1B1F, line = 0xFFB4B4BA;
         android.graphics.RectF center = box(p, cx, cy, m.optString("center"), 40, 360, accent, true);
         JSONArray bs = m.optJSONArray("branches");
         int nb = bs == null ? 0 : bs.length();
-        int[] colors = {0xFFD9534F, 0xFF2E8B57, 0xFFE08E0B, 0xFF7B4FB8, 0xFF1F8FA6, 0xFFB8467A, 0xFF5B7083};
         for (int i = 0; i < nb; i++) {
             JSONObject b = bs.optJSONObject(i);
             if (b == null) continue;
             double ang = -Math.PI / 2 + i * 2 * Math.PI / nb;
             float bx = cx + (float) Math.cos(ang) * 900, by = cy + (float) Math.sin(ang) * 640;
-            int col = colors[i % colors.length];
             p.items.add(0, connector(center.centerX(), center.centerY(), bx, by, line, 3.5f));
-            android.graphics.RectF br = box(p, bx, by, b.optString("label"), 30, 300, col, true);
+            android.graphics.RectF br = box(p, bx, by, b.optString("label"), 30, 300, slate, true);
             JSONArray its = b.optJSONArray("items");
             int ni = its == null ? 0 : its.length();
             for (int k = 0; k < ni; k++) {

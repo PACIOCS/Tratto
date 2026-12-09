@@ -56,7 +56,7 @@ public class FlashcardActivity extends Activity {
         back.setContentDescription("Indietro");
         back.setOnClickListener(v -> finish());
         bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView title = Ui.text(this, deck.title, 17, Ui.INK);
+        TextView title = Ui.text(this, deck.title, 16, Ui.INK);
         title.setTypeface(Ui.MEDIUM);
         title.setSingleLine(true);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
@@ -92,16 +92,15 @@ public class FlashcardActivity extends Activity {
         progress.setText((pos + 1) + " / " + queue.size());
 
         cardView = new FrameLayout(this);
-        cardView.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(20)));
+        cardView.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(16)));
         cardView.setElevation(dp(2));
         cardView.setCameraDistance(8000 * getResources().getDisplayMetrics().density);
         LinearLayout inner = new LinearLayout(this);
         inner.setOrientation(LinearLayout.VERTICAL);
         inner.setGravity(Gravity.CENTER);
         inner.setPadding(dp(28), dp(24), dp(28), dp(24));
-        side = Ui.text(this, "DOMANDA", 12, Ui.MUTED);
+        side = Ui.text(this, "Domanda", 12, Ui.MUTED);
         side.setTypeface(Ui.MEDIUM);
-        side.setLetterSpacing(0.08f);
         inner.addView(side);
         cardText = Ui.text(this, c.front, 24, Ui.INK);
         cardText.setGravity(Gravity.CENTER);
@@ -131,13 +130,13 @@ public class FlashcardActivity extends Activity {
     }
 
     private TextView grade(String label, int color, int result) {
-        TextView t = Ui.text(this, label, 15, color);
+        TextView t = Ui.text(this, label, 14, color);
         t.setTypeface(Ui.MEDIUM);
         t.setGravity(Gravity.CENTER);
-        t.setBackground(Ui.outline(Ui.SURFACE, color, dp(1.5f), dp(12)));
+        t.setBackground(Ui.outline(Ui.SURFACE, color, dp(1.5f), dp(10)));
         t.setOnClickListener(v -> answer(result));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(52), 1f);
-        lp.setMargins(dp(6), dp(12), dp(6), 0);
+        lp.setMargins(dp(4), dp(12), dp(4), 0);
         t.setLayoutParams(lp);
         t.setMaxWidth(dp(200));
         return t;
@@ -146,15 +145,15 @@ public class FlashcardActivity extends Activity {
     private void flip() {
         StudyStore.Card c = queue.get(pos);
         ObjectAnimator a = ObjectAnimator.ofFloat(cardView, "rotationY", 0f, 90f);
-        a.setDuration(130);
+        a.setDuration(120);
         a.addListener(new android.animation.AnimatorListenerAdapter() {
             @Override public void onAnimationEnd(android.animation.Animator x) {
                 flipped = !flipped;
-                side.setText(flipped ? "RISPOSTA" : "DOMANDA");
+                side.setText(flipped ? "Risposta" : "Domanda");
                 cardText.setText(flipped ? c.back : c.front);
                 cardText.setTextSize(flipped ? 20 : 24);
                 cardView.setRotationY(-90f);
-                ObjectAnimator.ofFloat(cardView, "rotationY", -90f, 0f).setDuration(130).start();
+                ObjectAnimator.ofFloat(cardView, "rotationY", -90f, 0f).setDuration(120).start();
                 grades.setVisibility(flipped ? View.VISIBLE : View.GONE);
                 hint.setVisibility(flipped ? View.GONE : View.VISIBLE);
             }
@@ -179,9 +178,9 @@ public class FlashcardActivity extends Activity {
         l.setOrientation(LinearLayout.VERTICAL);
         l.setGravity(Gravity.CENTER);
         View ic = new View(this);
-        ic.setBackground(Sheet.icon("check", Ui.ACCENT));
-        l.addView(ic, new LinearLayout.LayoutParams(dp(48), dp(48)));
-        TextView t = Ui.text(this, nothingDue ? "Niente da ripassare adesso" : "Ripasso finito", 22, Ui.INK);
+        ic.setBackground(Sheet.icon("check", Ui.MUTED));
+        l.addView(ic, new LinearLayout.LayoutParams(dp(40), dp(40)));
+        TextView t = Ui.text(this, nothingDue ? "Niente da ripassare adesso" : "Ripasso finito", 20, Ui.INK);
         t.setTypeface(Ui.MEDIUM);
         t.setPadding(0, dp(16), 0, dp(8));
         l.addView(t);
@@ -189,7 +188,7 @@ public class FlashcardActivity extends Activity {
                 ? "Le carte tornano quando è il momento giusto per ripassarle. Puoi comunque ripassarle tutte ora."
                 : "La sapevi: " + known + " · Quasi: " + unsure + " · Da rivedere: " + wrong
                 + "\nImparate in tutto: " + deck.learned() + " su " + deck.cards.size();
-        TextView s = Ui.text(this, sub, 15, Ui.MUTED);
+        TextView s = Ui.text(this, sub, 14, Ui.MUTED);
         s.setGravity(Gravity.CENTER);
         s.setMaxWidth(dp(420));
         l.addView(s);
@@ -204,14 +203,14 @@ public class FlashcardActivity extends Activity {
     }
 
     private TextView button(String label, boolean primary, Runnable r) {
-        TextView t = Ui.text(this, label, 15, primary ? 0xFFFFFFFF : Ui.INK);
+        TextView t = Ui.text(this, label, 14, primary ? Ui.ON_ACCENT : Ui.INK);
         t.setTypeface(Ui.MEDIUM);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(20), 0, dp(20), 0);
-        t.setBackground(primary ? Ui.round(Ui.ACCENT, dp(12)) : Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(12)));
+        t.setBackground(primary ? Ui.round(Ui.ACCENT, dp(10)) : Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(10)));
         t.setOnClickListener(v -> r.run());
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(44));
-        lp.setMargins(dp(6), 0, dp(6), 0);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(48));
+        lp.setMargins(dp(4), 0, dp(4), 0);
         t.setLayoutParams(lp);
         return t;
     }

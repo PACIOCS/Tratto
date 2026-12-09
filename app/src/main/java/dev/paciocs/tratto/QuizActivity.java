@@ -75,7 +75,7 @@ public class QuizActivity extends Activity {
         back.setContentDescription("Indietro");
         back.setOnClickListener(v -> finish());
         bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView title = Ui.text(this, quiz.optString("title", "Quiz"), 17, Ui.INK);
+        TextView title = Ui.text(this, quiz.optString("title", "Quiz"), 16, Ui.INK);
         title.setTypeface(Ui.MEDIUM);
         title.setSingleLine(true);
         LinearLayout.LayoutParams tl = new LinearLayout.LayoutParams(0, -2, 1f);
@@ -106,7 +106,7 @@ public class QuizActivity extends Activity {
         answered = false;
         JSONObject q = questions.optJSONObject(pos);
         progress.setText("Domanda " + (pos + 1) + " di " + questions.length());
-        TextView qt = Ui.text(this, q.optString("question"), 21, Ui.INK);
+        TextView qt = Ui.text(this, q.optString("question"), 20, Ui.INK);
         qt.setTypeface(Ui.MEDIUM);
         qt.setLineSpacing(0, 1.2f);
         qt.setPadding(0, dp(8), 0, dp(20));
@@ -136,13 +136,13 @@ public class QuizActivity extends Activity {
         } else {
             EditText e = new EditText(this);
             e.setHint("Scrivi la tua risposta");
-            e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+            e.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
             e.setTextColor(Ui.INK);
             e.setMinLines(3);
             e.setGravity(Gravity.TOP);
             e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
             e.setPadding(dp(16), dp(12), dp(16), dp(12));
-            e.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(12)));
+            e.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(10)));
             content.addView(e, new LinearLayout.LayoutParams(-1, -2));
             TextView check = button("Correggi", true, null);
             check.setOnClickListener(v -> {
@@ -180,19 +180,18 @@ public class QuizActivity extends Activity {
     }
 
     private TextView option(String s) {
-        TextView t = Ui.text(this, s, 17, Ui.INK);
-        t.setPadding(dp(18), dp(14), dp(18), dp(14));
-        t.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(12)));
-        t.setForeground(new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(Ui.dark ? 0x33FFFFFF : 0x1F000000), null, Ui.round(0xFFFFFFFF, dp(12))));
+        TextView t = Ui.text(this, s, 16, Ui.INK);
+        t.setPadding(dp(16), dp(12), dp(16), dp(12));
+        t.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(10)));
+        t.setForeground(Ui.ripple(null, Ui.round(0xFFFFFFFF, dp(10))));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
-        lp.bottomMargin = dp(10);
+        lp.bottomMargin = dp(8);
         t.setLayoutParams(lp);
         return t;
     }
 
     private void mark(TextView t, int color) {
-        t.setBackground(Ui.outline(Ui.SURFACE, color, dp(2), dp(12)));
+        t.setBackground(Ui.outline(Ui.SURFACE, color, dp(2), dp(10)));
         t.setTextColor(color);
         t.setTypeface(Ui.MEDIUM);
     }
@@ -209,13 +208,14 @@ public class QuizActivity extends Activity {
     private void feedback(boolean ok, String extra, JSONObject q) {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(16), dp(14), dp(16), dp(14));
-        box.setBackground(Ui.round(ok ? Ui.ACCENT_SOFT : (Ui.dark ? 0x33FF6B6B : 0x14D9534F), dp(12)));
-        TextView h = Ui.text(this, ok ? "Giusto" : "Non proprio", 17, ok ? Ui.ACCENT : Ui.DANGER);
+        box.setPadding(dp(16), dp(12), dp(16), dp(12));
+        int dangerSoft = (Ui.DANGER & 0x00FFFFFF) | (Ui.dark ? 0x29000000 : 0x14000000);
+        box.setBackground(Ui.round(ok ? Ui.ACCENT_SOFT : dangerSoft, dp(12)));
+        TextView h = Ui.text(this, ok ? "Giusto" : "Non proprio", 16, ok ? Ui.ACCENT : Ui.DANGER);
         h.setTypeface(Ui.MEDIUM);
         box.addView(h);
-        if (extra != null) box.addView(pad(Ui.text(this, extra, 15, Ui.INK)));
-        box.addView(pad(Ui.text(this, "Risposta: " + q.optString("answer"), 15, Ui.INK)));
+        if (extra != null) box.addView(pad(Ui.text(this, extra, 14, Ui.INK)));
+        box.addView(pad(Ui.text(this, "Risposta: " + q.optString("answer"), 14, Ui.INK)));
         String ex = q.optString("explanation", "");
         if (!ex.isEmpty()) box.addView(pad(Ui.text(this, ex, 14, Ui.MUTED)));
         LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(-1, -2);
@@ -231,7 +231,7 @@ public class QuizActivity extends Activity {
         content.addView(next, nl);
     }
 
-    private TextView pad(TextView t) { t.setPadding(0, dp(6), 0, 0); return t; }
+    private TextView pad(TextView t) { t.setPadding(0, dp(4), 0, 0); return t; }
 
     private void showResult() {
         content.removeAllViews();
@@ -245,14 +245,14 @@ public class QuizActivity extends Activity {
         } catch (Exception ignored) { }
         msg.data = quiz.toString();
         study.save(chat);
-        TextView big = Ui.text(this, score + " / " + n, 44, Ui.INK);
+        TextView big = Ui.text(this, score + " / " + n, 40, Ui.INK);
         big.setTypeface(Ui.MEDIUM);
         big.setGravity(Gravity.CENTER);
         big.setPadding(0, dp(32), 0, dp(8));
         content.addView(big, new LinearLayout.LayoutParams(-1, -2));
         float pct = n == 0 ? 0 : points / n;
-        String verdict = pct >= 0.9f ? "Ottimo, sei pronto." : pct >= 0.7f ? "Bene: ripassa le domande sbagliate."
-                : pct >= 0.5f ? "Ci sei quasi: rivedi gli argomenti delle risposte sbagliate." : "Conviene ripassare la nota e rifare il quiz.";
+        String verdict = pct >= 0.9f ? "Ottimo, sei pronto" : pct >= 0.7f ? "Bene: ripassa le domande sbagliate"
+                : pct >= 0.5f ? "Ci sei quasi: rivedi gli argomenti delle risposte sbagliate" : "Conviene ripassare la nota e rifare il quiz";
         TextView v = Ui.text(this, verdict, 16, Ui.MUTED);
         v.setGravity(Gravity.CENTER);
         content.addView(v, new LinearLayout.LayoutParams(-1, -2));
@@ -263,7 +263,7 @@ public class QuizActivity extends Activity {
             android.graphics.drawable.Drawable d = Sheet.icon(ok ? "check" : "close", ok ? Ui.ACCENT : Ui.DANGER);
             d.setBounds(0, 0, dp(16), dp(16));
             row.setCompoundDrawablesRelative(d, null, null, null);
-            row.setCompoundDrawablePadding(dp(10));
+            row.setCompoundDrawablePadding(dp(8));
             row.setPadding(0, dp(i == 0 ? 24 : 8), 0, 0);
             content.addView(row);
         }
@@ -280,14 +280,14 @@ public class QuizActivity extends Activity {
     }
 
     private TextView button(String label, boolean primary, Runnable r) {
-        TextView t = Ui.text(this, label, 15, primary ? 0xFFFFFFFF : Ui.INK);
+        TextView t = Ui.text(this, label, 14, primary ? Ui.ON_ACCENT : Ui.INK);
         t.setTypeface(Ui.MEDIUM);
         t.setGravity(Gravity.CENTER);
         t.setPadding(dp(20), 0, dp(20), 0);
-        t.setBackground(primary ? Ui.round(Ui.ACCENT, dp(12)) : Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(12)));
+        t.setBackground(primary ? Ui.round(Ui.ACCENT, dp(10)) : Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(10)));
         if (r != null) t.setOnClickListener(v -> r.run());
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-2, dp(48));
-        lp.setMargins(dp(6), 0, dp(6), 0);
+        lp.setMargins(dp(4), 0, dp(4), 0);
         t.setLayoutParams(lp);
         return t;
     }

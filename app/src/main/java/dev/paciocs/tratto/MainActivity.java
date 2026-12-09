@@ -202,11 +202,6 @@ public class MainActivity extends Activity {
         Ui.styleWindow(this);
     }
 
-    /** Colore dell'increspatura al tocco, visibile sia su chiaro sia su scuro. */
-    private static int rippleColor() { return Ui.dark ? 0x29FFFFFF : 0x1F000000; }
-
-    /** Colore di testo e icone sopra l'accento. */
-    private static int onAccent() { return Ui.dark ? Ui.BG : Ui.SURFACE; }
 
     // =====================================================================
     // costruzione interfaccia
@@ -234,7 +229,7 @@ public class MainActivity extends Activity {
             LinearLayout side = new LinearLayout(this);
             side.setOrientation(LinearLayout.VERTICAL);
             side.setPadding(0, dp(24), 0, dp(24));
-            TextView app = Ui.text(this, "Tratto", 22, Ui.INK);
+            TextView app = Ui.text(this, "Tratto", 20, Ui.INK);
             app.setTypeface(Ui.MEDIUM);
             app.setPadding(dp(24), 0, dp(24), dp(24));
             side.addView(app);
@@ -252,9 +247,9 @@ public class MainActivity extends Activity {
             // assistente di studio, sopra il piè di pagina
             LinearLayout ai = navRowBase(false);
             View aic = new View(this);
-            aic.setBackground(new IconDrawable("sparkle", Ui.ACCENT, dp(18)));
-            ai.addView(aic, new LinearLayout.LayoutParams(dp(20), dp(20)));
-            TextView ait = Ui.text(this, "Assistente di studio", 15, Ui.INK);
+            aic.setBackground(new IconDrawable("checklist", Ui.MUTED, dp(18)));
+            ai.addView(aic, new LinearLayout.LayoutParams(dp(18), dp(18)));
+            TextView ait = Ui.text(this, "Assistente di studio", 14, Ui.INK);
             ait.setSingleLine(true);
             LinearLayout.LayoutParams aitl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
             aitl.leftMargin = dp(12);
@@ -273,8 +268,8 @@ public class MainActivity extends Activity {
             LinearLayout backup = navRowBase(false);
             View bic = new View(this);
             bic.setBackground(new IconDrawable("folder", Ui.MUTED, dp(18)));
-            backup.addView(bic, new LinearLayout.LayoutParams(dp(20), dp(20)));
-            TextView bt = Ui.text(this, "Backup e ripristino", 15, Ui.INK);
+            backup.addView(bic, new LinearLayout.LayoutParams(dp(18), dp(18)));
+            TextView bt = Ui.text(this, "Backup e ripristino", 14, Ui.INK);
             bt.setSingleLine(true);
             bt.setEllipsize(TextUtils.TruncateAt.END);
             LinearLayout.LayoutParams btl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -329,7 +324,7 @@ public class MainActivity extends Activity {
         LinearLayout titleBox = new LinearLayout(this);
         titleBox.setOrientation(LinearLayout.HORIZONTAL);
         titleBox.setGravity(Gravity.CENTER_VERTICAL);
-        sectionTitle = Ui.text(this, "", narrow ? 20 : 22, Ui.INK);
+        sectionTitle = Ui.text(this, "", narrow ? 20 : 24, Ui.INK);
         sectionTitle.setTypeface(Ui.MEDIUM);
         sectionTitle.setSingleLine(true);
         sectionTitle.setEllipsize(TextUtils.TruncateAt.END);
@@ -341,12 +336,12 @@ public class MainActivity extends Activity {
             clp.leftMargin = dp(4);
             titleBox.addView(chev, clp);
             titleBox.setPadding(dp(8), dp(4), dp(8), dp(4));
-            titleBox.setBackground(ripple(Ui.round(TRANSPARENT, dp(12)), dp(12)));
+            titleBox.setBackground(ripple(Ui.round(TRANSPARENT, dp(10)), dp(10)));
             titleBox.setOnClickListener(this::showSectionDropdown);
             titleBox.setContentDescription("Scegli la sezione");
             sectionCount = null;
         } else {
-            sectionCount = Ui.text(this, "", 13, Ui.MUTED);
+            sectionCount = Ui.text(this, "", 14, Ui.MUTED);
             LinearLayout.LayoutParams cl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             cl.leftMargin = dp(12);
             cl.topMargin = dp(4);
@@ -362,9 +357,9 @@ public class MainActivity extends Activity {
         search.setHint("Cerca nelle note");
         search.setHintTextColor(Ui.MUTED);
         search.setTextColor(Ui.INK);
-        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        search.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(12)));
+        search.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(10)));
         search.setPadding(dp(12), 0, dp(12), 0);
         search.setGravity(Gravity.CENTER_VERTICAL);
         search.setCompoundDrawablePadding(dp(8));
@@ -504,7 +499,7 @@ public class MainActivity extends Activity {
 
     private Drawable ripple(Drawable content, float radius) {
         // la maschera serve solo come forma: conta l'alfa, non il colore
-        return new RippleDrawable(ColorStateList.valueOf(rippleColor()), content, Ui.round(0xFF000000, radius));
+        return Ui.ripple(content, Ui.round(0xFF000000, radius));
     }
 
     private static GradientDrawable corners(int color, float tl, float tr, float br, float bl) {
@@ -516,26 +511,26 @@ public class MainActivity extends Activity {
 
     /** Pulsante principale «Nuova nota» con un chevron accanto che apre le altre opzioni di creazione. */
     private View newNoteButton() {
-        float r = dp(12);
-        int fg = onAccent();
+        float r = dp(10);
+        int fg = Ui.ON_ACCENT;
         LinearLayout split = new LinearLayout(this);
         split.setOrientation(LinearLayout.HORIZONTAL);
 
         TextView t = Ui.text(this, "Nuova nota", 14, fg);
         t.setTypeface(Ui.MEDIUM);
         t.setGravity(Gravity.CENTER_VERTICAL);
-        t.setPadding(dp(12), 0, dp(14), 0);
+        t.setPadding(dp(12), 0, dp(16), 0);
         t.setSingleLine(true);
         t.setCompoundDrawablePadding(dp(8));
         t.setCompoundDrawables(new IconDrawable("plus", fg, dp(18)), null, null, null);
-        t.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor()), corners(Ui.ACCENT, r, 0, 0, r), null));
+        t.setBackground(Ui.ripple(corners(Ui.ACCENT, r, 0, 0, r), null));
         t.setClickable(true);
         t.setFocusable(true);
         t.setOnClickListener(v -> showNewNoteDialog());
         split.addView(t, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         FrameLayout more = new FrameLayout(this);
-        more.setBackground(new RippleDrawable(ColorStateList.valueOf(rippleColor()), corners(Ui.ACCENT, 0, r, r, 0), null));
+        more.setBackground(Ui.ripple(corners(Ui.ACCENT, 0, r, r, 0), null));
         View chev = new View(this);
         chev.setBackground(new IconDrawable("chevron_down", fg, dp(18)));
         more.addView(chev, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
@@ -742,11 +737,11 @@ public class MainActivity extends Activity {
             empty.setVisibility(View.GONE);
         } else if (shown.isEmpty()) {
             if (!q.isEmpty()) empty.setText(pendingContent.isEmpty()
-                    ? "Nessuna nota corrisponde a «" + query + "»."
+                    ? "Nessuna nota corrisponde a «" + query + "»"
                     : "Ricerca nel contenuto delle note…");
             else if (allNotes.isEmpty() || section.equals(SEC_ALL) || section.startsWith(SUBJ_PREFIX))
-                empty.setText("Nessuna nota. Tocca «Nuova nota» per iniziare.");
-            else empty.setText("Nessuna nota in questa sezione.");
+                empty.setText("Ancora nessuna nota: tocca «Nuova nota» per iniziare");
+            else empty.setText("Nessuna nota in questa sezione");
             empty.setVisibility(View.VISIBLE);
         } else {
             empty.setVisibility(View.GONE);
@@ -880,7 +875,7 @@ public class MainActivity extends Activity {
     }
 
     private TextView heading(String s) {
-        TextView h = Ui.text(this, s, 13, Ui.MUTED);
+        TextView h = Ui.text(this, s, 12, Ui.MUTED);
         h.setTypeface(Ui.MEDIUM);
         h.setPadding(dp(24), dp(24), dp(24), dp(8));
         return h;
@@ -889,9 +884,9 @@ public class MainActivity extends Activity {
     private void addAction(String icon, String label, View.OnClickListener l) {
         LinearLayout add = navRowBase(false);
         View ic = new View(this);
-        ic.setBackground(new IconDrawable(icon, Ui.ACCENT, dp(18)));
-        add.addView(ic, new LinearLayout.LayoutParams(dp(20), dp(20)));
-        TextView t = Ui.text(this, label, 15, Ui.ACCENT);
+        ic.setBackground(new IconDrawable(icon, Ui.MUTED, dp(18)));
+        add.addView(ic, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        TextView t = Ui.text(this, label, 14, Ui.MUTED);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         lp.leftMargin = dp(12);
         add.addView(t, lp);
@@ -904,7 +899,7 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
         lp.leftMargin = dp(12);
         lp.rightMargin = dp(12);
-        lp.bottomMargin = dp(2);
+        lp.bottomMargin = dp(4);
         return lp;
     }
 
@@ -921,7 +916,7 @@ public class MainActivity extends Activity {
 
     /** Sfondo di una riga: selezionata = accento tenue; hover = bersaglio di trascinamento evidenziato. */
     private void setNavBg(View row, boolean selected, boolean hover) {
-        float r = dp(12);
+        float r = dp(8);
         Drawable bg = hover ? Ui.outline(Ui.ACCENT_SOFT, Ui.ACCENT, Math.max(1, dp(1)), r)
                 : Ui.round(selected ? Ui.ACCENT_SOFT : TRANSPARENT, r);
         row.setBackground(ripple(bg, r));
@@ -940,18 +935,17 @@ public class MainActivity extends Activity {
         LinearLayout row = navRowBase(sel);
         if (icon != null) {
             View ic = new View(this);
-            ic.setBackground(new IconDrawable(icon, sel ? Ui.ACCENT : Ui.MUTED, dp(18)));
-            row.addView(ic, new LinearLayout.LayoutParams(dp(20), dp(20)));
+            ic.setBackground(new IconDrawable(icon, sel ? Ui.INK : Ui.MUTED, dp(18)));
+            row.addView(ic, new LinearLayout.LayoutParams(dp(18), dp(18)));
         } else {
             // la firma del quaderno: la riga di margine colorata
             FrameLayout box = new FrameLayout(this);
             View bar = new View(this);
             bar.setBackground(Ui.round(barColor, dp(2)));
-            box.addView(bar, new FrameLayout.LayoutParams(dp(3), dp(16), Gravity.CENTER));
-            row.addView(box, new LinearLayout.LayoutParams(dp(20), dp(20)));
+            box.addView(bar, new FrameLayout.LayoutParams(dp(4), dp(16), Gravity.CENTER));
+            row.addView(box, new LinearLayout.LayoutParams(dp(18), dp(18)));
         }
-        TextView t = Ui.text(this, sectionName(sec), 15, sel ? Ui.ACCENT : Ui.INK);
-        if (sel) t.setTypeface(Ui.MEDIUM);
+        TextView t = Ui.text(this, sectionName(sec), 14, Ui.INK);
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -959,7 +953,7 @@ public class MainActivity extends Activity {
         row.addView(t, lp);
         int c = countIn(sec);
         if (c > 0) {
-            TextView n = Ui.text(this, String.valueOf(c), 12, sel ? Ui.ACCENT : Ui.MUTED);
+            TextView n = Ui.text(this, String.valueOf(c), 12, Ui.MUTED);
             n.setTypeface(Typeface.MONOSPACE);
             LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             nl.leftMargin = dp(8);
@@ -978,13 +972,13 @@ public class MainActivity extends Activity {
         final String sec = SUBJ_PREFIX + s.id;
         boolean sel = sec.equals(section);
         LinearLayout row = navRowBase(sel);
-        row.setPadding(dp(4) + dp(14) * Math.min(depth, 6), 0, dp(12), 0);
+        row.setPadding(dp(4) + dp(16) * Math.min(depth, 6), 0, dp(12), 0);
         boolean kids = !children(s.id).isEmpty();
         FrameLayout chevBox = new FrameLayout(this);
         if (kids) {
             View chev = new View(this);
-            chev.setBackground(new IconDrawable(s.collapsed ? "chevron_right" : "chevron_down", Ui.MUTED, dp(16)));
-            chevBox.addView(chev, new FrameLayout.LayoutParams(dp(16), dp(16), Gravity.CENTER));
+            chev.setBackground(new IconDrawable(s.collapsed ? "chevron_right" : "chevron_down", Ui.MUTED, dp(18)));
+            chevBox.addView(chev, new FrameLayout.LayoutParams(dp(18), dp(18), Gravity.CENTER));
             chevBox.setContentDescription(s.collapsed ? "Apri «" + s.name + "»" : "Chiudi «" + s.name + "»");
             chevBox.setOnClickListener(v -> {
                 s.collapsed = !s.collapsed;
@@ -995,17 +989,16 @@ public class MainActivity extends Activity {
         row.addView(chevBox, new LinearLayout.LayoutParams(dp(28), dp(40)));
         View ic = new View(this);
         ic.setBackground(new IconDrawable("folder", s.color, dp(18)));
-        row.addView(ic, new LinearLayout.LayoutParams(dp(20), dp(20)));
-        TextView t = Ui.text(this, s.name, 15, sel ? Ui.ACCENT : Ui.INK);
-        if (sel) t.setTypeface(Ui.MEDIUM);
+        row.addView(ic, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        TextView t = Ui.text(this, s.name, 14, Ui.INK);
         t.setSingleLine(true);
         t.setEllipsize(TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        lp.leftMargin = dp(10);
+        lp.leftMargin = dp(12);
         row.addView(t, lp);
         int c = countIn(sec);
         if (c > 0) {
-            TextView n = Ui.text(this, String.valueOf(c), 12, sel ? Ui.ACCENT : Ui.MUTED);
+            TextView n = Ui.text(this, String.valueOf(c), 12, Ui.MUTED);
             n.setTypeface(Typeface.MONOSPACE);
             LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             nl.leftMargin = dp(8);
@@ -1216,7 +1209,7 @@ public class MainActivity extends Activity {
             sh.danger("trash", "Elimina cartella", () -> deleteSubject(cur));
         }
         sh.divider();
-        sh.item("sparkle", "Assistente di studio", () -> startActivity(new Intent(this, StudyActivity.class)));
+        sh.item("checklist", "Assistente di studio", () -> startActivity(new Intent(this, StudyActivity.class)));
         sh.item("import", "Backup e ripristino", this::showBackupDialog);
         sh.item("settings", "Impostazioni", () -> startActivity(new Intent(this, SettingsActivity.class)));
         sh.show(anchor);
@@ -1239,7 +1232,7 @@ public class MainActivity extends Activity {
     // =====================================================================
 
     private TextView label(String s) {
-        TextView t = Ui.text(this, s, 13, Ui.MUTED);
+        TextView t = Ui.text(this, s, 12, Ui.MUTED);
         t.setTypeface(Ui.MEDIUM);
         t.setPadding(0, dp(16), 0, dp(8));
         return t;
@@ -1673,7 +1666,7 @@ public class MainActivity extends Activity {
         close.setOnClickListener(v -> exitSelection());
         bar.addView(close, new LinearLayout.LayoutParams(dp(40), dp(40)));
 
-        selCount = Ui.text(this, "", narrow ? 16 : 18, Ui.INK);
+        selCount = Ui.text(this, "", narrow ? 16 : 20, Ui.INK);
         selCount.setTypeface(Ui.MEDIUM);
         selCount.setSingleLine(true);
         selCount.setEllipsize(TextUtils.TruncateAt.END);
@@ -1751,7 +1744,7 @@ public class MainActivity extends Activity {
             t.setCompoundDrawablePadding(dp(8));
             t.setCompoundDrawables(new IconDrawable(icon, color, dp(18)), null, null, null);
         }
-        t.setBackground(ripple(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(12)), dp(12)));
+        t.setBackground(ripple(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(10)), dp(10)));
         t.setClickable(true);
         t.setFocusable(true);
         return t;
@@ -2088,7 +2081,7 @@ public class MainActivity extends Activity {
             info.setPadding(dp(12), dp(8), dp(12), dp(12));
             addView(info, new LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-            title = Ui.text(c, "", 15, Ui.INK);
+            title = Ui.text(c, "", 14, Ui.INK);
             title.setTypeface(Ui.MEDIUM);
             title.setSingleLine(true);
             title.setEllipsize(TextUtils.TruncateAt.END);
@@ -2112,16 +2105,16 @@ public class MainActivity extends Activity {
             meta.addView(pages, new LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             mic = new View(c);
-            mic.setBackground(new IconDrawable("mic", Ui.MUTED, dp(16)));
+            mic.setBackground(new IconDrawable("mic", Ui.MUTED, dp(18)));
             mic.setContentDescription("Con registrazioni");
-            LayoutParams mlp = new LayoutParams(dp(16), dp(16));
+            LayoutParams mlp = new LayoutParams(dp(18), dp(18));
             mlp.leftMargin = dp(8);
             meta.addView(mic, mlp);
 
             pdfTag = Ui.text(c, "PDF", 12, Ui.MUTED);
             pdfTag.setTypeface(Typeface.MONOSPACE);
             pdfTag.setGravity(Gravity.CENTER);
-            LayoutParams plp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18));
+            LayoutParams plp = new LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(20));
             plp.leftMargin = dp(8);
             meta.addView(pdfTag, plp);
 
@@ -2146,7 +2139,7 @@ public class MainActivity extends Activity {
             float r = dp(12);
             Drawable border = sel ? Ui.outline(TRANSPARENT, Ui.ACCENT, dp(2), r)
                     : Ui.outline(TRANSPARENT, Ui.LINE, Math.max(1, dp(1)), r);
-            setForeground(new RippleDrawable(ColorStateList.valueOf(rippleColor()), border, Ui.round(0xFF000000, r)));
+            setForeground(Ui.ripple(border, Ui.round(0xFF000000, r)));
         }
 
         void bind(Note n) {
@@ -2280,7 +2273,7 @@ public class MainActivity extends Activity {
                     c.drawCircle(cx, cy, rad, fill);
                     float ic = dp(16);
                     checkBox.set(cx - ic / 2f, cy - ic / 2f, cx + ic / 2f, cy + ic / 2f);
-                    Icons.draw(c, "check", checkBox, onAccent());
+                    Icons.draw(c, "check", checkBox, Ui.ON_ACCENT);
                 } else {
                     fill.setColor((Ui.SURFACE & 0x00FFFFFF) | 0xE0000000);
                     c.drawCircle(cx, cy, rad, fill);

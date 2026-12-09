@@ -16,6 +16,10 @@ import android.widget.Toast;
 public final class Ui {
     // Colori dell'interfaccia: impostati da init() in base al tema (chiaro / scuro).
     public static int BG, SURFACE, BAR, WORKSPACE, INK, MUTED, FAINT, ACCENT, ACCENT_SOFT, LINE, DANGER, RECORD;
+    /** Testo e icone sopra l'accento: bianco sul blu scuro, inchiostro scuro sul blu chiaro del tema scuro. */
+    public static int ON_ACCENT;
+    /** Unico colore per il riscontro al tocco (ripple). */
+    public static int RIPPLE;
     /** Superficie scura dei menu contestuali (selezione, formattazione testo). */
     public static int CONTEXT_BAR;
     public static boolean dark;
@@ -30,12 +34,14 @@ public final class Ui {
             BG = 0xFFF2F2F4; SURFACE = 0xFFFFFFFF; BAR = 0xFFFFFFFF; WORKSPACE = 0xFFEBEBEE;
             INK = 0xFF1C1C1F; MUTED = 0xFF6C6C72; FAINT = 0xFF9A9AA0;
             ACCENT = 0xFF1E63C4; ACCENT_SOFT = 0xFFE4EDF9; LINE = 0xFFE2E2E6;
-            DANGER = 0xFFC0392B; RECORD = 0xFFD64541; CONTEXT_BAR = 0xFF22262B;
+            DANGER = 0xFFC0392B; RECORD = DANGER; CONTEXT_BAR = 0xFF22262B;
+            ON_ACCENT = 0xFFFFFFFF; RIPPLE = 0x1F000000;
         } else {
             BG = 0xFF121214; SURFACE = 0xFF1C1C1F; BAR = 0xFF1C1C1F; WORKSPACE = 0xFF0C0C0E;
             INK = 0xFFECECEF; MUTED = 0xFFA2A2AA; FAINT = 0xFF6E6E76;
             ACCENT = 0xFF79A8F2; ACCENT_SOFT = 0xFF1F2C40; LINE = 0xFF2E2E33;
-            DANGER = 0xFFE5736A; RECORD = 0xFFFF6B63; CONTEXT_BAR = 0xFF2C2C31;
+            DANGER = 0xFFE5736A; RECORD = DANGER; CONTEXT_BAR = 0xFF2C2C31;
+            ON_ACCENT = 0xFF0E1A2E; RIPPLE = 0x29FFFFFF;
         }
     }
 
@@ -87,6 +93,11 @@ public final class Ui {
 
     public static int dp(Context c, float v) {
         return Math.round(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_DIP, v, c.getResources().getDisplayMetrics()));
+    }
+
+    /** Ripple col colore unico dell'app; mask null = senza bordo. */
+    public static android.graphics.drawable.RippleDrawable ripple(android.graphics.drawable.Drawable content, android.graphics.drawable.Drawable mask) {
+        return new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(RIPPLE), content, mask);
     }
 
     public static GradientDrawable round(int color, float radiusPx) {

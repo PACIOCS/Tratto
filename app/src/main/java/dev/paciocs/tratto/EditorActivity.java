@@ -266,7 +266,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             canvas.attachFrontBuffer(inkLayer);
         }
 
-        pageIndicator = Ui.text(this, "1 / 1", 13, Ui.MUTED);
+        pageIndicator = Ui.text(this, "1 / 1", 12, Ui.MUTED);
         pageIndicator.setTypeface(Typeface.MONOSPACE);
         pageIndicator.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, 1, dp(12)));
         pageIndicator.setPadding(dp(12), dp(4), dp(12), dp(4));
@@ -275,7 +275,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         zoomLabel.setTypeface(Typeface.MONOSPACE);
         zoomLabel.setGravity(Gravity.CENTER);
         zoomLabel.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, 1, dp(12)));
-        zoomLabel.setPadding(dp(10), dp(4), dp(10), dp(4));
+        zoomLabel.setPadding(dp(12), dp(4), dp(12), dp(4));
         zoomLabel.setContentDescription("Zoom, tocca per tornare a pagina intera");
         zoomLabel.setOnClickListener(v -> canvas.zoomReset());
         pageIndicator.setGravity(Gravity.CENTER);
@@ -438,7 +438,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         l.setGravity(Gravity.CENTER_VERTICAL);
         l.setPadding(dp(4), dp(4), dp(4), dp(4));
         l.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(26)));
-        l.setElevation(dp(6));
+        l.setElevation(dp(2));
         return l;
     }
 
@@ -481,12 +481,12 @@ public class EditorActivity extends Activity implements CanvasView.Host {
                 c.restore();
             }
         };
-        b.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(12)));
+        b.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(8)));
         b.setForeground(menuRipple());
         b.setContentDescription("Tipo di tratto: " + Stroke.STYLE_NAMES[canvas.penStyle]);
         b.setOnClickListener(this::showStylePicker);
         boolean vert = dock >= DOCK_LEFT;
-        LinearLayout.LayoutParams lp = vert ? new LinearLayout.LayoutParams(dp(40), dp(28)) : new LinearLayout.LayoutParams(dp(64), dp(34));
+        LinearLayout.LayoutParams lp = vert ? new LinearLayout.LayoutParams(dp(40), dp(28)) : new LinearLayout.LayoutParams(dp(64), dp(32));
         if (vert) lp.setMargins(0, dp(4), 0, dp(4)); else lp.setMargins(dp(4), 0, dp(4), 0);
         styleBox.addView(b, lp);
         styleBox.addView(dockSep());
@@ -574,14 +574,14 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         back.setContentDescription("Indietro");
         backPill.addView(back);
         left.addView(backPill);
-        recLabel = Ui.text(this, "", 13, Ui.RECORD);
+        recLabel = Ui.text(this, "", 12, Ui.RECORD);
         recLabel.setTypeface(Typeface.MONOSPACE);
         recLabel.setGravity(Gravity.CENTER_VERTICAL);
-        recLabel.setPadding(dp(10), 0, dp(14), 0);
+        recLabel.setPadding(dp(12), 0, dp(16), 0);
         recLabel.setCompoundDrawablePadding(dp(4));
         recLabel.setCompoundDrawablesRelative(iconDrawable("record_dot", Ui.RECORD, dp(12)), null, null, null);
         recLabel.setBackground(Ui.outline(Ui.SURFACE, Ui.RECORD, Math.max(1, dp(1)), dp(18)));
-        recLabel.setElevation(dp(6));
+        recLabel.setElevation(dp(2));
         recLabel.setContentDescription("Registrazione in corso, tocca per fermarla");
         recLabel.setOnClickListener(v -> toggleRecording());
         recLabel.setVisibility(View.GONE);
@@ -620,9 +620,9 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         toolCard = new MaxWidthLayout(this);
         toolCard.setOrientation(LinearLayout.VERTICAL);
         toolCard.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(20)));
-        toolCard.setElevation(dp(8));
+        toolCard.setElevation(dp(2));
         toolCard.setClipToOutline(true);
-        toolCard.setPadding(dp(6), 0, dp(6), 0);
+        toolCard.setPadding(dp(4), 0, dp(4), 0);
         toolStrip = buildToolStrip();
         toolCard.addView(toolStrip, new LinearLayout.LayoutParams(-1, -2));
         toolCard.sizers.add(toolStrip);
@@ -658,7 +658,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         optionsFloat = new MaxWidthLayout(this);
         optionsFloat.setOrientation(LinearLayout.VERTICAL);
         optionsFloat.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(20)));
-        optionsFloat.setElevation(dp(8));
+        optionsFloat.setElevation(dp(2));
         optionsFloat.setClipToOutline(true);
         optionsFloat.setVisibility(View.GONE);
         FrameLayout.LayoutParams ofp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
@@ -712,7 +712,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         boolean v = dock >= DOCK_LEFT;
         toolCard.side = v;
         toolCard.setOrientation(v ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-        toolCard.setPadding(v ? 0 : dp(6), v ? dp(6) : 0, v ? 0 : dp(6), v ? dp(6) : 0);
+        toolCard.setPadding(v ? 0 : dp(4), v ? dp(4) : 0, v ? 0 : dp(4), v ? dp(4) : 0);
         toolStrip.setVertical(v);
         ((Flow) quickRow).setVertical(v);
         toolStrip.setPadding(v ? dp(4) : 0, v ? 0 : dp(4), v ? dp(4) : 0, v ? 0 : dp(4));
@@ -818,8 +818,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         quickDivider.setVisibility(View.GONE);
         optionsPanel.setVisibility(View.GONE);
         optionsFloat.setVisibility(View.GONE);
-        toolCard.animate().scaleX(1.04f).scaleY(1.04f).setDuration(140).start();
-        toolCard.setElevation(dp(16));
+        toolCard.animate().scaleX(1.04f).scaleY(1.04f).setDuration(150).start();
+        toolCard.setElevation(dp(8));
         dragCx = rx - stageLoc[0];
         dragCy = ry - stageLoc[1];
         dragFollow = () -> {
@@ -855,7 +855,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         if (toolStrip.isVertical() != v) {
             toolCard.side = v;
             toolCard.setOrientation(v ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
-            toolCard.setPadding(v ? 0 : dp(6), v ? dp(6) : 0, v ? 0 : dp(6), v ? dp(6) : 0);
+            toolCard.setPadding(v ? 0 : dp(4), v ? dp(4) : 0, v ? 0 : dp(4), v ? dp(4) : 0);
             toolStrip.setVertical(v);
             toolStrip.setPadding(v ? dp(4) : 0, v ? 0 : dp(4), v ? dp(4) : 0, v ? 0 : dp(4));
             toolStrip.setLayoutParams(v ? new LinearLayout.LayoutParams(-2, -2) : new LinearLayout.LayoutParams(-1, -2));
@@ -890,14 +890,14 @@ public class EditorActivity extends Activity implements CanvasView.Host {
                 toolCard.setTranslationX(fromX - (toolCard.getLeft() + toolCard.getWidth() / 2f));
                 toolCard.setTranslationY(fromY - (toolCard.getTop() + toolCard.getHeight() / 2f));
                 toolCard.animate().translationX(0).translationY(0).scaleX(1f).scaleY(1f)
-                        .setInterpolator(new android.view.animation.OvershootInterpolator(0.9f))
-                        .setDuration(320).start();
+                        .setInterpolator(new android.view.animation.DecelerateInterpolator(2f))
+                        .setDuration(250).start();
                 quickRow.setAlpha(0f);
                 quickRow.animate().alpha(1f).setStartDelay(120).setDuration(180).start();
                 return true;
             }
         });
-        toolCard.setElevation(dp(8));
+        toolCard.setElevation(dp(2));
         if (dockShade != null) dockShade.animate().alpha(0f).setDuration(200)
                 .withEndAction(() -> { if (dockShade != null) dockShade.setVisibility(View.GONE); }).start();
     }
@@ -1033,10 +1033,10 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         bar.setMinimumHeight(dp(48));
         playerPlay = icon("play", v -> playPause());
         bar.addView(playerPlay);
-        playerName = Ui.text(this, "", 14, Ui.ACCENT);
+        playerName = Ui.text(this, "", 14, Ui.INK);
         playerName.setPadding(dp(8), dp(8), dp(8), dp(8));
         playerName.setCompoundDrawablePadding(dp(4));
-        playerName.setCompoundDrawablesRelative(null, null, iconDrawable("chevron_down", Ui.ACCENT, dp(16)), null);
+        playerName.setCompoundDrawablesRelative(null, null, iconDrawable("chevron_down", Ui.MUTED, dp(18)), null);
         playerName.setTypeface(Ui.MEDIUM);
         playerName.setOnClickListener(this::showRecordingList);
         bar.addView(playerName);
@@ -1049,8 +1049,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             public void onStopTrackingTouch(SeekBar s) { }
         });
         bar.addView(playerSeek, new LinearLayout.LayoutParams(0, -2, 1f));
-        playerTime = Ui.text(this, "0:00 / 0:00", 13, Ui.MUTED);
-        playerTime.setPadding(dp(6), 0, dp(6), 0);
+        playerTime = Ui.text(this, "0:00 / 0:00", 12, Ui.MUTED);
+        playerTime.setPadding(dp(8), 0, dp(8), 0);
         bar.addView(playerTime);
         TextView hint = Ui.text(this, "Tocca l'inchiostro per riascoltare", 12, Ui.MUTED);
         hint.setPadding(dp(8), 0, dp(8), 0);
@@ -1245,11 +1245,11 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             widthRow.addView(free);
             widthRow.addView(rect);
             TextView l = Ui.text(this, canvas.lassoRect ? "Rettangolo" : "Libera", 14, Ui.MUTED);
-            l.setPadding(dp(4), 0, dp(6), 0);
+            l.setPadding(dp(4), 0, dp(8), 0);
             widthRow.addView(l);
         } else if (t == CanvasView.TOOL_TEXT) {
             TextView l = Ui.text(this, TextItem.FONT_NAMES[(canvas.textStyle >> 8) & 15] + " · " + canvas.textSizeUnits, 14, Ui.MUTED);
-            l.setPadding(dp(6), 0, dp(6), 0);
+            l.setPadding(dp(8), 0, dp(8), 0);
             l.setOnClickListener(v -> showToolOptions(CanvasView.TOOL_TEXT, v));
             widthRow.addView(l);
         }
@@ -1285,7 +1285,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         View v = new View(this) {
             final Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
             @Override protected void onDraw(Canvas c) {
-                float cx = getWidth() / 2f, cy = getHeight() / 2f, r = dp(11);
+                float cx = getWidth() / 2f, cy = getHeight() / 2f, r = dp(12);
                 if (selected) {
                     p.setStyle(Paint.Style.STROKE);
                     p.setStrokeWidth(dp(2));
@@ -1301,7 +1301,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
                 c.drawCircle(cx, cy, r, p);
             }
         };
-        v.setLayoutParams(new LinearLayout.LayoutParams(dp(38), dp(44)));
+        v.setLayoutParams(new LinearLayout.LayoutParams(dp(36), dp(44)));
         v.setOnClickListener(click);
         if (longClick != null) v.setOnLongClickListener(longClick);
         return v;
@@ -1323,7 +1323,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             if (sel) {
                 p.setStyle(Paint.Style.FILL);
                 p.setColor(Ui.ACCENT_SOFT);
-                c.drawRoundRect(new RectF(dp(2), dp(6), getWidth() - dp(2), getHeight() - dp(6)), dp(8), dp(8), p);
+                c.drawRoundRect(new RectF(dp(2), dp(8), getWidth() - dp(2), getHeight() - dp(8)), dp(8), dp(8), p);
             }
             p.setColor(sel ? Ui.ACCENT : Ui.INK);
             float r = dp(2.5f + idx * 2.5f);
@@ -1345,19 +1345,19 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         content.setClipToOutline(true);
         PopupWindow pw = new PopupWindow(content, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, true);
         pw.setOutsideTouchable(true);
-        pw.setElevation(dp(12));
+        pw.setElevation(dp(8));
         pw.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(0));
         int[] loc = new int[2];
         anchor.getLocationInWindow(loc);
         boolean right = loc[0] + anchor.getWidth() / 2 > getWindow().getDecorView().getWidth() / 2;
-        pw.showAsDropDown(anchor, 0, dp(6), right ? Gravity.END : Gravity.START);
+        pw.showAsDropDown(anchor, 0, dp(4), right ? Gravity.END : Gravity.START);
         return pw;
     }
 
     private LinearLayout vbox() {
         LinearLayout l = new LinearLayout(this);
         l.setOrientation(LinearLayout.VERTICAL);
-        l.setPadding(dp(16), dp(14), dp(16), dp(14));
+        l.setPadding(dp(16), dp(16), dp(16), dp(16));
         return l;
     }
 
@@ -1370,7 +1370,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
 
     private TextView chip(String label, boolean selected, View.OnClickListener l) {
         TextView t = Ui.text(this, label, 14, selected ? Ui.ACCENT : Ui.INK);
-        t.setPadding(dp(14), dp(8), dp(14), dp(8));
+        t.setPadding(dp(12), dp(8), dp(12), dp(8));
         if (selected) t.setTypeface(Ui.MEDIUM);
         t.setBackground(selected ? Ui.round(Ui.ACCENT_SOFT, dp(16)) : Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(16)));
         t.setForeground(menuRipple());
@@ -1384,10 +1384,10 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     private View toggleRow(String label, boolean on, java.util.function.Consumer<Boolean> cb) {
         android.widget.Switch sw = new android.widget.Switch(this);
         sw.setText(label);
-        sw.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
+        sw.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
         sw.setTextColor(Ui.INK);
         sw.setChecked(on);
-        sw.setPadding(0, dp(6), 0, dp(6));
+        sw.setPadding(0, dp(8), 0, dp(8));
         sw.setOnCheckedChangeListener((b, c) -> cb.accept(c));
         return sw;
     }
@@ -1420,7 +1420,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         android.graphics.Color.colorToHSV(currentColor(), hsv);
         View preview = new View(this);
         preview.setBackground(Ui.round(currentColor(), dp(8)));
-        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, dp(26));
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(-1, dp(24));
         preview.setLayoutParams(pl);
         Runnable upd = () -> preview.setBackground(Ui.round(android.graphics.Color.HSVToColor(hsv), dp(8)));
         box.addView(Ui.text(this, "Tonalità", 12, Ui.MUTED));
@@ -1441,7 +1441,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         LinearLayout box = vbox();
         boolean pen = canvas.tool == CanvasView.TOOL_PEN;
         box.addView(heading(pen ? "Spessore penna" : "Spessore evidenziatore"));
-        TextView val = Ui.text(this, String.format(Locale.ITALY, "%.1f", ws[idx]), 15, Ui.INK);
+        TextView val = Ui.text(this, String.format(Locale.ITALY, "%.1f", ws[idx]), 16, Ui.INK);
         box.addView(val);
         int max = pen ? 300 : 600;
         box.addView(slider(max, (int) (ws[idx] * 10), p -> {
@@ -1505,7 +1505,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     }
 
     private TextView optValue(String s) {
-        TextView t = Ui.text(this, s, 13, Ui.INK);
+        TextView t = Ui.text(this, s, 12, Ui.INK);
         t.setTypeface(Typeface.MONOSPACE);
         t.setMinWidth(dp(36));
         t.setGravity(Gravity.CENTER);
@@ -1735,7 +1735,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         Ui.toast(this, "Riconosco la scrittura…");
         Ink.recognize(this, strokes, (text, err) -> {
             if (err != null || text == null || text.trim().isEmpty()) {
-                Ui.toast(this, err != null ? "Riconoscimento non riuscito: serve la connessione per scaricare il modello la prima volta" : "Nessun testo riconosciuto");
+                Ui.toast(this, err != null ? "Riconoscimento non riuscito: la prima volta serve la connessione" : "Nessun testo riconosciuto");
                 return;
             }
             String[] opts = {"Sostituisci con il testo", "Copia il testo"};
@@ -1781,7 +1781,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         float w = selectionBar.getMeasuredWidth(), h = selectionBar.getMeasuredHeight();
         float x = Math.max(dp(8), Math.min(stage.getWidth() - w - dp(8), r.centerX() - w / 2));
         float y = r.top - h - dp(36);
-        if (y < dp(8)) y = Math.min(stage.getHeight() - h - dp(8), r.bottom + dp(14));
+        if (y < dp(8)) y = Math.min(stage.getHeight() - h - dp(8), r.bottom + dp(16));
         selectionBar.setTranslationX(x);
         selectionBar.setTranslationY(y);
     }
@@ -1870,11 +1870,11 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         TextView font = Ui.text(this, TextItem.FONT_NAMES[Math.min(TextItem.FONT_NAMES.length - 1, (st >> 8) & 15)], 14, Ui.INK);
         font.setTypeface(TextItem.typeface(st & TextItem.FONT_MASK));
         font.setGravity(Gravity.CENTER_VERTICAL);
-        font.setPadding(dp(12), 0, dp(10), 0);
+        font.setPadding(dp(12), 0, dp(8), 0);
         font.setMinWidth(dp(120));
         font.setBackground(Ui.round(Ui.BG, dp(10)));
-        font.setCompoundDrawablesRelative(null, null, iconDrawable("chevron_down", Ui.MUTED, dp(16)), null);
-        font.setCompoundDrawablePadding(dp(6));
+        font.setCompoundDrawablesRelative(null, null, iconDrawable("chevron_down", Ui.MUTED, dp(18)), null);
+        font.setCompoundDrawablePadding(dp(4));
         font.setOnClickListener(v -> {
             LinearLayout box = menuBox();
             final PopupWindow[] pw = new PopupWindow[1];
@@ -1892,8 +1892,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             }
             pw[0] = showMenu(v, box, 220);
         });
-        row.addView(font, new LinearLayout.LayoutParams(-2, dp(38)));
-        row.addView(space(10));
+        row.addView(font, new LinearLayout.LayoutParams(-2, dp(40)));
+        row.addView(space(8));
 
         // grandezza in punti
         LinearLayout size = new LinearLayout(this);
@@ -1912,8 +1912,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         IconButton plus = icon("plus", v -> stepTextSize(1));
         plus.setContentDescription("Testo più grande");
         size.addView(plus);
-        row.addView(size, new LinearLayout.LayoutParams(-2, dp(38)));
-        row.addView(space(6));
+        row.addView(size, new LinearLayout.LayoutParams(-2, dp(40)));
+        row.addView(space(8));
 
         // colore
         row.addView(swatch(canvas.penColor, false, v -> showPalette(v, this::setCurrentColor), null));
@@ -2552,10 +2552,10 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         int h = Math.min(sv.getMeasuredHeight(), Math.max(dp(160), Math.max(below, above)));
         PopupWindow pw = new PopupWindow(sv, w, h, true);
         pw.setOutsideTouchable(true);
-        pw.setElevation(dp(12));
+        pw.setElevation(dp(8));
         pw.setBackgroundDrawable(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(16)));
         boolean right = loc[0] + anchor.getWidth() / 2 > decor.getWidth() / 2;
-        pw.showAsDropDown(anchor, 0, dp(6), right ? Gravity.END : Gravity.START);
+        pw.showAsDropDown(anchor, 0, dp(4), right ? Gravity.END : Gravity.START);
         return pw;
     }
 
@@ -2575,10 +2575,11 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         return v;
     }
 
-    private android.graphics.drawable.Drawable menuRipple() {
-        return new android.graphics.drawable.RippleDrawable(
-                android.content.res.ColorStateList.valueOf(Ui.dark ? 0x33FFFFFF : 0x1F000000), null,
-                Ui.round(0xFFFFFFFF, dp(10)));
+    private android.graphics.drawable.Drawable menuRipple() { return menuRipple(10); }
+
+    /** Increspatura al tocco con la maschera arrotondata come il controllo (radiusDp). */
+    private android.graphics.drawable.Drawable menuRipple(int radiusDp) {
+        return Ui.ripple(null, Ui.round(0xFFFFFFFF, dp(radiusDp)));
     }
 
     /** Riga con icona, titolo, sottotitolo facoltativo e spunta a destra se attiva. */
@@ -2591,21 +2592,22 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setMinimumHeight(dp(44));
-        r.setPadding(dp(12), dp(6), dp(12), dp(6));
-        if (on) r.setBackground(Ui.round(Ui.ACCENT_SOFT, dp(10)));
-        r.setForeground(menuRipple());
+        r.setMinimumHeight(dp(48));
+        r.setPadding(dp(12), dp(4), dp(12), dp(4));
+        // menu con raggio 16 e margine 4: le righe hanno raggio 12
+        if (on) r.setBackground(Ui.round(Ui.ACCENT_SOFT, dp(12)));
+        r.setForeground(menuRipple(12));
         if (icon != null) {
             View ic = new View(this);
             int icCol = on ? Ui.ACCENT : color != Ui.INK ? color : Ui.MUTED;
-            ic.setBackground(iconDrawable(icon, icCol, dp(20)));
-            LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(dp(20), dp(20));
+            ic.setBackground(iconDrawable(icon, icCol, dp(18)));
+            LinearLayout.LayoutParams il = new LinearLayout.LayoutParams(dp(18), dp(18));
             il.rightMargin = dp(12);
             r.addView(ic, il);
         }
         LinearLayout texts = new LinearLayout(this);
         texts.setOrientation(LinearLayout.VERTICAL);
-        TextView t = Ui.text(this, title, 15, color);
+        TextView t = Ui.text(this, title, 16, color);
         t.setTag("title");
         if (on) t.setTypeface(Ui.MEDIUM);
         texts.addView(t);
@@ -2629,10 +2631,10 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         LinearLayout r = new LinearLayout(this);
         r.setOrientation(LinearLayout.HORIZONTAL);
         r.setGravity(Gravity.CENTER_VERTICAL);
-        r.setMinimumHeight(dp(44));
+        r.setMinimumHeight(dp(48));
         r.setPadding(dp(12), dp(4), dp(8), dp(4));
-        r.setForeground(menuRipple());
-        TextView t = Ui.text(this, title, 15, Ui.INK);
+        r.setForeground(menuRipple(12));
+        TextView t = Ui.text(this, title, 16, Ui.INK);
         r.addView(t, new LinearLayout.LayoutParams(0, -2, 1f));
         android.widget.Switch sw = new android.widget.Switch(this);
         sw.setChecked(on);
@@ -2659,7 +2661,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         box.addView(menuRow("text", "Rinomina", note.title, false, v -> { close.run(); renameNote(); }));
         box.addView(menuDivider());
         box.addView(menuHeading("Studio"));
-        box.addView(menuRow("sparkle", "Assistente di studio", "Riassunti, flashcard, quiz e domande sulla nota", false, v -> { close.run(); openStudy(); }));
+        box.addView(menuRow("checklist", "Assistente di studio", "Riassunti, flashcard, quiz e domande sulla nota", false, v -> { close.run(); openStudy(); }));
 
         box.addView(menuDivider());
         box.addView(menuHeading("Registrazione"));
@@ -2808,7 +2810,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     private void showPageManager() {
         commitText();
         LinearLayout box = vbox();
-        TextView info = Ui.text(this, "Tocca una pagina per le opzioni.", 13, Ui.MUTED);
+        TextView info = Ui.text(this, "Tocca una pagina per le opzioni", 14, Ui.MUTED);
         box.addView(info);
         GridLayout grid = new GridLayout(this);
         grid.setColumnCount(Math.max(2, getResources().getDisplayMetrics().widthPixels / dp(150) - 1));
@@ -2820,15 +2822,15 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             LinearLayout cell = new LinearLayout(this);
             cell.setOrientation(LinearLayout.VERTICAL);
             cell.setGravity(Gravity.CENTER_HORIZONTAL);
-            cell.setPadding(dp(6), dp(6), dp(6), dp(6));
+            cell.setPadding(dp(8), dp(8), dp(8), dp(8));
             int tw = dp(104), th = (int) (tw * p.h / p.w);
             android.widget.ImageView iv = new android.widget.ImageView(this);
             boolean invP = canvas.inverted(p);
-            iv.setBackground(Ui.outline(invP ? CanvasView.invertColor(p.paper) : p.paper, pi == canvas.currentPage() ? Ui.ACCENT : Ui.LINE, pi == canvas.currentPage() ? dp(2.5f) : 1, dp(3)));
+            iv.setBackground(Ui.outline(invP ? CanvasView.invertColor(p.paper) : p.paper, pi == canvas.currentPage() ? Ui.ACCENT : Ui.LINE, pi == canvas.currentPage() ? dp(2.5f) : 1, dp(4)));
             if (invP) iv.setColorFilter(CanvasView.invertFilter());
             iv.setPadding(dp(2), dp(2), dp(2), dp(2));
             cell.addView(iv, new LinearLayout.LayoutParams(tw, Math.min(th, dp(220))));
-            TextView n = Ui.text(this, String.valueOf(i + 1), 13, Ui.MUTED);
+            TextView n = Ui.text(this, String.valueOf(i + 1), 12, Ui.MUTED);
             cell.addView(n);
             cell.setOnClickListener(v -> showPageActions(v, pi, dlg));
             grid.addView(cell);
@@ -2999,7 +3001,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             return;
         }
         if (note.recordings.isEmpty()) {
-            Ui.toast(this, "Nessuna registrazione: premi il microfono per registrare mentre scrivi");
+            Ui.toast(this, "Nessuna registrazione: usa il microfono mentre scrivi");
             return;
         }
         playerOpen = true;
