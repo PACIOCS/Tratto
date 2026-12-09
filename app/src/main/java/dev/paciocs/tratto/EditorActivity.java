@@ -150,6 +150,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         loadToolPrefs();
         canvas.applySettings(this);
         canvas.setHost(this);
+        canvas.setInitialView(loadView());
         canvas.setNote(note, pdf);
         selectTool(CanvasView.TOOL_PEN);
         refreshHistory();
@@ -173,6 +174,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         saveNow(true);
         if (changedForBackup && DriveBackup.connected(this)) { DriveBackup.schedule(this, true); changedForBackup = false; }
         saveToolPrefs();
+        saveView();
         if (note != null && note.pages != null) {
             try {
                 Bitmap th = PdfTools.renderThumbnail(note);
@@ -189,6 +191,30 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         if (player != null) { player.release(); player = null; }
         try { if (pdf != null) pdf.close(); if (pdfFd != null) pdfFd.close(); } catch (Exception ignored) { }
         bg.shutdown();
+    }
+
+    // ---------------------------------------------------------------- posizione nella nota
+    // Alla chiusura si ricorda dove si stava guardando (e con che zoom), per riaprire la nota lì.
+
+    private android.content.SharedPreferences viewPrefs() {
+        return getSharedPreferences("note_views", MODE_PRIVATE);
+    }
+
+    private float[] loadView() {
+        if (note == null || note.id == null) return null;
+        String s = viewPrefs().getString(note.id, null);
+        if (s == null) return null;
+        try {
+            String[] p = s.split(",");
+            return new float[]{Float.parseFloat(p[0]), Float.parseFloat(p[1]), Float.parseFloat(p[2])};
+        } catch (RuntimeException e) { return null; }
+    }
+
+    private void saveView() {
+        if (note == null || note.id == null || canvas == null) return;
+        float[] v = canvas.viewState();
+        if (v == null) return;
+        viewPrefs().edit().putString(note.id, v[0] + "," + v[1] + "," + v[2]).apply();
     }
 
     private void saveNow() { saveNow(false); }
@@ -2546,6 +2572,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         box.addView(menuHeading("Modifica"));
         box.addView(menuRow("paste", "Incolla", null, false, v -> { close.run(); if (CanvasView.hasClipboard()) canvas.paste(); else Ui.toast(this, "Appunti vuoti"); }));
         box.addView(menuRow("lasso", note.whiteboard ? "Seleziona tutto" : "Seleziona tutta la pagina", null, false, v -> { close.run(); selectTool(CanvasView.TOOL_LASSO); canvas.selectAllOnPage(); }));
+        if (note.whiteboard) box.addView(menuRow("search", "Mostra tutti gli appunti", null, false, v -> { close.run(); canvas.showAllContent(); }));
         box.addView(menuRow("zoom", note.whiteboard ? "Riporta lo zoom al 100%" : "Adatta alla larghezza", null, false, v -> { close.run(); canvas.zoomReset(); }));
 
         box.addView(menuDivider());

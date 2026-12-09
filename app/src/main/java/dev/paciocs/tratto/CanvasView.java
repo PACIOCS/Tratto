@@ -709,6 +709,7 @@ public class CanvasView extends View {
                 ty = h / 2f - p.h / 2f * scale;
             }
             laidOut = true;
+            applyInitialView(w, h);
             if (note != null && note.whiteboard) handler.postDelayed(growCheck, 50);
         } else {
             float rel = scale / fitScale;
@@ -716,6 +717,73 @@ public class CanvasView extends View {
             scale = fitScale * rel;
         }
         clamp();
+    }
+
+    // ---------------------------------------------------------------- vista all'apertura
+
+    /** Vista salvata alla chiusura ({centroX, centroY, zoom relativo}), da applicare alla prima misura. */
+    private float[] pendingView;
+
+    /** Imposta la vista da ripristinare quando la nota si apre (prima che la tela sia misurata). */
+    public void setInitialView(float[] v) { pendingView = v; }
+
+    /** Vista attuale: centro dello schermo in coordinate documento e zoom rispetto al 100%. */
+    public float[] viewState() {
+        if (!laidOut || getWidth() == 0 || scale <= 0) return null;
+        return new float[]{docX(getWidth() / 2f), docY(getHeight() / 2f), scale / fitScale};
+    }
+
+    private void applyInitialView(int w, int h) {
+        float[] v = pendingView;
+        pendingView = null;
+        if (note == null || note.pages.isEmpty()) return;
+        if (v != null && v.length >= 3 && !Float.isNaN(v[0] + v[1] + v[2])) {
+            float minRel = note.whiteboard ? 0.08f : 0.35f;
+            scale = fitScale * Math.max(minRel, Math.min(6f, v[2]));
+            tx = w / 2f - v[0] * scale;
+            ty = h / 2f - v[1] * scale;
+            clamp();
+        }
+        // la lavagna è enorme: se lì non c'è niente di scritto, inquadra gli appunti
+        if (note.whiteboard) {
+            RectF content = contentBounds();
+            RectF vis = new RectF(docX(0), docY(0), docX(w), docY(h));
+            if (content != null && (v == null || !RectF.intersects(content, vis))) fitRect(content, w, h);
+        }
+    }
+
+    /** Riquadro (coordinate documento) di tutto ciò che è scritto nella nota; null se è vuota. */
+    private RectF contentBounds() {
+        RectF all = null;
+        for (int i = 0; i < note.pages.size(); i++) {
+            for (Item it : note.pages.get(i).items) {
+                RectF b = it.bounds();
+                if (b == null) continue;
+                b = new RectF(b);
+                b.offset(pageLeft[i], pageTop[i]);
+                if (all == null) all = b; else all.union(b);
+            }
+        }
+        return all;
+    }
+
+    private void fitRect(RectF r, int w, int h) {
+        float bw = Math.max(r.width(), 50), bh = Math.max(r.height(), 50);
+        float s = Math.min(w * 0.85f / bw, h * 0.85f / bh);
+        float minS = note.whiteboard ? fitScale * 0.08f : fitScale * 0.35f;
+        scale = Math.max(minS, Math.min(fitScale, s));
+        tx = w / 2f - r.centerX() * scale;
+        ty = h / 2f - r.centerY() * scale;
+        clamp();
+    }
+
+    /** Porta la vista su tutti gli appunti scritti (lavagna). */
+    public void showAllContent() {
+        if (note == null || getWidth() == 0) return;
+        RectF content = contentBounds();
+        if (content == null) { centerWhiteboard(); return; }
+        fitRect(content, getWidth(), getHeight());
+        transformChanged();
     }
 
     public float getScale() { return scale; }

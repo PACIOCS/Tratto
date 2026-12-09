@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1
+
+#### Modifiche
+- **La nota si apre dove l'avevi lasciata:** chiudendo una nota l'app ricorda il punto che stavi guardando e lo zoom, e alla riapertura torna lì, sia nelle note a pagine sia nella lavagna.
+- **Lavagna: niente più appunti persi:** se aprendo una lavagna nel punto inquadrato non c'è niente di scritto (o la apri per la prima volta con questa versione), la vista si sposta da sola sugli appunti e li inquadra tutti. Dal menu ⋮ c'è anche «Mostra tutti gli appunti», per ritrovarli in qualsiasi momento.
+
+#### Correzioni
+- **Linee dritte anche lunghe:** tenendo ferma la penna alla fine di una linea lunga, la linea non veniva più raddrizzata (o diventava una «V»), perché a mano le linee lunghe vengono un po' ad arco. Ora la linea si riconosce anche lunga e un po' incurvata, e gli uncini all'inizio o alla fine del tratto non la rovinano; le «V» disegnate apposta restano «V».
+
 ## 1.0
 
 #### Modifiche
@@ -15,9 +24,6 @@
 - **Note della patch:** le ultime tre versioni sono quelle attuali, le precedenti sono segnate come obsolete.
 - **Foto coi colori veri sulle pagine scure:** con «Pagine scure in modalità scura» le immagini non diventano più negative, né sulla pagina né nella lente o nell'elenco delle pagine.
 - Tolte le penne preferite.
-
-#### Correzioni
-- **Linee dritte anche lunghe:** tenendo ferma la penna alla fine di una linea lunga, la linea non veniva più raddrizzata (o diventava una «V»), perché a mano le linee lunghe vengono un po' ad arco. Ora la linea si riconosce anche lunga e un po' incurvata, e gli uncini all'inizio o alla fine del tratto non la rovinano; le «V» disegnate apposta restano «V».
 
 ## 0.9.7
 
