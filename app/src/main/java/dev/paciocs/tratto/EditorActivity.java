@@ -1170,7 +1170,12 @@ public class EditorActivity extends Activity implements CanvasView.Host {
 
     private void setCurrentColor(int c) {
         if (canvas.tool == CanvasView.TOOL_HIGHLIGHTER) canvas.hlColor = c; else canvas.penColor = c;
-        if (editingText != null) { editingText.color = c; textEdit.setTextColor(canvas.shownColor(c)); }
+        int[] r = editingText != null ? textRange() : null;
+        if (r != null) {
+            Editable e = textEdit.getText();
+            clearRun(e, TextItem.RUN_COLOR, r[0], r[1]);
+            if (c != editingText.color) addRun(e, TextItem.RUN_COLOR, c, r[0], r[1]);
+        } else if (editingText != null) { editingText.color = c; textEdit.setTextColor(canvas.shownColor(c)); }
         refreshSwatches();
         refreshTextBar();
     }
@@ -1230,9 +1235,17 @@ public class EditorActivity extends Activity implements CanvasView.Host {
                 widthRow.addView(d);
             }
         } else if (t == CanvasView.TOOL_LASSO) {
-            TextView l = Ui.text(this, canvas.lassoRect ? "Selezione rettangolare" : "Selezione libera", 14, Ui.MUTED);
-            l.setPadding(dp(6), 0, dp(6), 0);
-            l.setOnClickListener(v -> showToolOptions(CanvasView.TOOL_LASSO, v));
+            // due modalità sempre a vista: a mano libera o a rettangolo
+            IconButton free = icon("free_select", v -> { canvas.lassoRect = false; saveToolPrefs(); refreshSwatches(); refreshOptions(); });
+            free.setContentDescription("Selezione libera");
+            free.setActive(!canvas.lassoRect);
+            IconButton rect = icon("rect_select", v -> { canvas.lassoRect = true; saveToolPrefs(); refreshSwatches(); refreshOptions(); });
+            rect.setContentDescription("Selezione rettangolare");
+            rect.setActive(canvas.lassoRect);
+            widthRow.addView(free);
+            widthRow.addView(rect);
+            TextView l = Ui.text(this, canvas.lassoRect ? "Rettangolo" : "Libera", 14, Ui.MUTED);
+            l.setPadding(dp(4), 0, dp(6), 0);
             widthRow.addView(l);
         } else if (t == CanvasView.TOOL_TEXT) {
             TextView l = Ui.text(this, TextItem.FONT_NAMES[(canvas.textStyle >> 8) & 15] + " · " + canvas.textSizeUnits, 14, Ui.MUTED);
@@ -1789,11 +1802,11 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         canvas.getNote().pages.get(pageIdx).touch();
         canvas.invalidate();
 
-        textEdit = new EditText(this);
+        textEdit = new TextBox(this);
         textEdit.setBackground(null);
         textEdit.setPadding(0, 0, 0, 0);
         textEdit.setGravity(Gravity.TOP | Gravity.START);
-        textEdit.setText(item.text);
+        textEdit.setText(item.styledText(canvas::shownColor), TextView.BufferType.EDITABLE);
         textEdit.setTextColor(canvas.shownColor(item.color));
         textEdit.setTypeface(TextItem.typeface(item.style));
         textEdit.setPaintFlags((item.style & TextItem.UNDERLINE) != 0 ? textEdit.getPaintFlags() | Paint.UNDERLINE_TEXT_FLAG : textEdit.getPaintFlags() & ~Paint.UNDERLINE_TEXT_FLAG);
@@ -1847,6 +1860,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     private void refreshTextBar() {
         if (textBar == null) return;
         textBar.removeAllViews();
+        textToggles.clear();
         LinearLayout row = new LinearLayout(this);
         row.setGravity(Gravity.CENTER_VERTICAL);
         row.setPadding(dp(8), 0, dp(8), 0);
@@ -1888,7 +1902,9 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         IconButton minus = icon("minus", v -> stepTextSize(-1));
         minus.setContentDescription("Testo più piccolo");
         size.addView(minus);
-        TextView pt = Ui.text(this, String.valueOf(Math.round(canvas.textSizeUnits * PT_PER_UNIT)), 14, Ui.INK);
+        int[] sr = textRange();
+        float shownSize = sr != null && editingText != null ? editingText.size * sizeFactorAt(sr[0]) : canvas.textSizeUnits;
+        TextView pt = Ui.text(this, String.valueOf(Math.round(shownSize * PT_PER_UNIT)), 14, Ui.INK);
         pt.setTypeface(Ui.MEDIUM);
         pt.setGravity(Gravity.CENTER);
         pt.setMinWidth(dp(32));
@@ -1948,6 +1964,21 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     private static final float PT_PER_UNIT = 0.595f;
 
     private void stepTextSize(int dir) {
+        int[] r = editingText != null ? textRange() : null;
+        if (r != null) {
+            // solo la parte scelta: grandezza relativa a quella della casella
+            float base = editingText.size;
+            int cur = Math.round(base * sizeFactorAt(r[0]) * PT_PER_UNIT);
+            int npt = Math.max(6, Math.min(96, cur + dir));
+            float f = npt / PT_PER_UNIT / base;
+            Editable e = textEdit.getText();
+            clearRun(e, TextItem.RUN_SIZE, r[0], r[1]);
+            if (Math.abs(f - 1f) > 0.01f) addRun(e, TextItem.RUN_SIZE, Float.floatToIntBits(f), r[0], r[1]);
+            refreshTextBar();
+            positionTextEdit();
+            handler.post(this::keepCaretVisible);
+            return;
+        }
         int pt = Math.round(canvas.textSizeUnits * PT_PER_UNIT) + dir;
         pt = Math.max(6, Math.min(96, pt));
         canvas.textSizeUnits = Math.max(10, Math.round(pt / PT_PER_UNIT));
@@ -1964,10 +1995,112 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     }
 
     private void textToggle(LinearLayout row, String icon, int bit, String desc) {
-        IconButton b = icon(icon, v -> { canvas.textStyle ^= bit; applyTextStyleToEditing(); });
-        b.setActive((canvas.textStyle & bit) != 0);
+        IconButton b = icon(icon, v -> toggleTextBit(bit));
+        b.setActive(textBitActive(bit));
         b.setContentDescription(desc);
+        textToggles.put(bit, b);
         row.addView(b);
+    }
+
+    // ------------------------------------------------------------ formattazione di una parte del testo
+    // Con una selezione (o il cursore dentro una parola) grassetto, corsivo, sottolineato, barrato,
+    // evidenziato, colore e grandezza valgono solo per quella parte; senza, per tutta la casella.
+
+    private final android.util.SparseArray<IconButton> textToggles = new android.util.SparseArray<>();
+
+    /** Casella di testo che non scorre mai al suo interno: cresce con il testo e resta ferma sul foglio. */
+    private final class TextBox extends EditText {
+        TextBox(android.content.Context c) { super(c); setVerticalScrollBarEnabled(false); setHorizontallyScrolling(false); }
+
+        @Override protected void onMeasure(int w, int h) {
+            super.onMeasure(w, View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        }
+
+        @Override public void scrollTo(int x, int y) { super.scrollTo(0, 0); }
+
+        @Override protected void onSelectionChanged(int s, int e) {
+            super.onSelectionChanged(s, e);
+            if (textBar != null) updateTextToggles();
+        }
+    }
+
+    /** Parte del testo su cui agire: la selezione o la parola col cursore dentro; null = tutta la casella. */
+    private int[] textRange() {
+        if (textEdit == null) return null;
+        Editable e = textEdit.getText();
+        int a = Math.min(textEdit.getSelectionStart(), textEdit.getSelectionEnd());
+        int b = Math.max(textEdit.getSelectionStart(), textEdit.getSelectionEnd());
+        if (a < 0) return null;
+        if (b > a) return new int[]{a, b};
+        int s = a, en = a;
+        while (s > 0 && Character.isLetterOrDigit(e.charAt(s - 1))) s--;
+        while (en < e.length() && Character.isLetterOrDigit(e.charAt(en))) en++;
+        return s < a && en > a ? new int[]{s, en} : null;
+    }
+
+    private boolean textBitActive(int bit) {
+        if ((canvas.textStyle & bit) != 0) return true;
+        int[] r = textRange();
+        return r != null && rangeHas(textEdit.getText(), bit, r[0], r[1]);
+    }
+
+    private void updateTextToggles() {
+        for (int i = 0; i < textToggles.size(); i++) textToggles.valueAt(i).setActive(textBitActive(textToggles.keyAt(i)));
+    }
+
+    private void toggleTextBit(int bit) {
+        int[] r = textRange();
+        if (r == null || editingText == null) { canvas.textStyle ^= bit; applyTextStyleToEditing(); return; }
+        Editable e = textEdit.getText();
+        if ((canvas.textStyle & bit) != 0) {
+            // era su tutta la casella: diventa un pezzo, così lo si può togliere solo da una parte
+            canvas.textStyle &= ~bit;
+            addRun(e, bit, 0, 0, e.length());
+        }
+        boolean on = rangeHas(e, bit, r[0], r[1]);
+        clearRun(e, bit, r[0], r[1]);
+        if (!on) addRun(e, bit, 0, r[0], r[1]);
+        applyTextStyleToEditing();
+    }
+
+    /** Vero se ogni carattere di [a, b) ha già quel tipo di formattazione. */
+    private static boolean rangeHas(android.text.Spanned e, int kind, int a, int b) {
+        if (b <= a) return false;
+        boolean[] cov = new boolean[b - a];
+        for (TextItem.RunSpan sp : e.getSpans(a, b, TextItem.RunSpan.class)) {
+            if (sp.kind != kind) continue;
+            int s = Math.max(a, e.getSpanStart(sp)), en = Math.min(b, e.getSpanEnd(sp));
+            for (int i = s; i < en; i++) cov[i - a] = true;
+        }
+        for (boolean c : cov) if (!c) return false;
+        return true;
+    }
+
+    /** Toglie quel tipo di formattazione da [a, b), spezzando i pezzi che escono dai bordi. */
+    private static void clearRun(Editable e, int kind, int a, int b) {
+        for (TextItem.RunSpan sp : e.getSpans(a, b, TextItem.RunSpan.class)) {
+            if (sp.kind != kind) continue;
+            int s = e.getSpanStart(sp), en = e.getSpanEnd(sp);
+            if (en <= a || s >= b) continue;
+            e.removeSpan(sp);
+            if (s < a) e.setSpan(new TextItem.RunSpan(sp.kind, sp.value, sp.shown), s, a, android.text.Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
+            if (en > b) e.setSpan(new TextItem.RunSpan(sp.kind, sp.value, sp.shown), b, en, android.text.Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
+        }
+    }
+
+    private void addRun(Editable e, int kind, int value, int a, int b) {
+        if (b <= a) return;
+        int shown = kind == TextItem.RUN_COLOR ? canvas.shownColor(value) : -1;
+        e.setSpan(new TextItem.RunSpan(kind, value, shown), a, b, android.text.Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
+    }
+
+    /** Fattore di grandezza del pezzo in cui cade la posizione (1 = come la casella). */
+    private float sizeFactorAt(int pos) {
+        Editable e = textEdit.getText();
+        float f = 1f;
+        for (TextItem.RunSpan sp : e.getSpans(pos, Math.min(e.length(), pos + 1), TextItem.RunSpan.class))
+            if (sp.kind == TextItem.RUN_SIZE && e.getSpanStart(sp) <= pos && e.getSpanEnd(sp) > pos) f = sp.factor();
+        return f;
     }
 
     private void textListButton(LinearLayout row, String icon, String prefix, String cur, String desc) {
@@ -2194,6 +2327,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         editingText = null;
         if (textEdit != null) {
             it.text = textEdit.getText().toString();
+            it.setRuns(TextItem.runsOf(textEdit.getText()));
             InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
             imm.hideSoftInputFromWindow(textEdit.getWindowToken(), 0);
             stage.removeView(textEdit);

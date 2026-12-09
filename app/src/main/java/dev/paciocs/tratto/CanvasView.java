@@ -2355,7 +2355,8 @@ public class CanvasView extends View {
                 history.push(new History.PageItems(pg, b, pg.items));
                 changed();
             } else if (!item.text.equals(before.text) || item.style != before.style || item.size != before.size || item.color != before.color
-                    || item.w != before.w || item.x != before.x || item.y != before.y || item.lineStep != before.lineStep) {
+                    || item.w != before.w || item.x != before.x || item.y != before.y || item.lineStep != before.lineStep
+                    || !item.sameRuns(before)) {
                 ArrayList<Item> its = new ArrayList<>();
                 its.add(item);
                 ArrayList<Item> bl = new ArrayList<>();

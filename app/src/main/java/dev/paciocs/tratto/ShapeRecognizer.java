@@ -13,6 +13,7 @@ public final class ShapeRecognizer {
      * quindi la linea viene accettata anche se il tratto è un po' incurvato.
      */
     public static float[] recognize(Stroke s, boolean hold) {
+        s = withoutHoldTail(s);
         int n = s.n;
         if (n < 4) return null;
         float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
@@ -25,17 +26,20 @@ public final class ShapeRecognizer {
         float diag = dist(minX, minY, maxX, maxY);
         if (diag < 12) return null;
         float endGap = dist(s.xs[0], s.ys[0], s.xs[n - 1], s.ys[n - 1]);
+        // lunghezza "pulita": senza il tremolio della mano (soprattutto quello mentre la penna
+        // resta ferma alla fine), che allunga il tratto e lo farebbe sembrare curvo
+        float cleanLen = polyLen(dp(pointsOf(s), diag * 0.02f));
 
         // --- linea: tratto quasi dritto (anche se tremolante o incurvato dal polso).
         // La retta è quella che passa meglio tra tutti i punti (asse principale), non la corda
         // tra primo e ultimo punto: così le linee lunghe, che a mano vengono un po' ad arco,
         // e gli uncini all'inizio/fine del tratto non fanno fallire il riconoscimento.
-        if (endGap > 0.7f * len) {
+        if (endGap > 0.7f * cleanLen) {
             float[] fit = fitLine(s);
             float span = dist(fit[0], fit[1], fit[2], fit[3]);
-            float meanTol = hold ? 0.075f : 0.045f, maxTol = hold ? 0.2f : 0.13f;
+            float meanTol = hold ? 0.05f : 0.04f, maxTol = hold ? 0.14f : 0.12f;
             if (span > 0 && fit[4] < span * meanTol && fit[5] < Math.max(6f, span * maxTol)
-                    && !isCorner(s, diag)) {
+                    && !isCorner(s, diag) && !isWave(s, span)) {
                 float[] l = {fit[0], fit[1], fit[2], fit[3]};
                 snapAngle(l);
                 return l;
@@ -85,8 +89,10 @@ public final class ShapeRecognizer {
         for (int i = 0; i < n; i++) pts.add(new float[]{s.xs[i], s.ys[i]});
         ArrayList<float[]> simp = dp(pts, diag * 0.07f);
         if (simp.size() == 3) {
-            // angolo / "V": utile per frecce disegnate in due tempi
-            return flatten(simp, false);
+            // angolo / "V": solo se è davvero uno spigolo (due bracci dritti), non una curva
+            if (isCorner(s, diag)) return flatten(simp, false);
+            // curva morbida senza spigolo: meglio lasciarla com'è che farne una V storta
+            return null;
         }
         if (simp.size() >= 4 && simp.size() <= 5) {
             float[] arrow = arrow(simp);
@@ -165,7 +171,29 @@ public final class ShapeRecognizer {
         // bracci dritti: lo scarto medio di ogni braccio è piccolo rispetto alla sua lunghezza
         int k = 0;
         while (k < s.n && (s.xs[k] != b[0] || s.ys[k] != b[1])) k++;
+        // una V vera ha due bracci veri: un uncino all'inizio o alla fine non conta
+        float ab = dist(a, b), bc = dist(b, c);
+        if (Math.min(ab, bc) < 0.2f * (ab + bc)) return false;
         return armStraight(s, 0, k, a, b) && armStraight(s, k, s.n - 1, b, c);
+    }
+
+    /**
+     * Onda (curva a S): il tratto va sia da una parte sia dall'altra della corda in modo deciso.
+     * Una linea fatta a mano o sta da una parte sola (arco del polso) o trema attorno alla corda.
+     */
+    private static boolean isWave(Stroke s, float span) {
+        int n = s.n;
+        // corda senza il primo e l'ultimo 8% (uncini)
+        int i0 = n / 12, i1 = n - 1 - n / 12;
+        float ax = s.xs[i0], ay = s.ys[i0], bx = s.xs[i1], by = s.ys[i1];
+        float l = dist(ax, ay, bx, by);
+        if (l < 1e-3f) return false;
+        float pos = 0, neg = 0;
+        for (int i = i0; i <= i1; i++) {
+            float d = ((bx - ax) * (s.ys[i] - ay) - (by - ay) * (s.xs[i] - ax)) / l;
+            pos = Math.max(pos, d); neg = Math.max(neg, -d);
+        }
+        return Math.min(pos, neg) > Math.max(4f, span * 0.04f);
     }
 
     private static boolean armStraight(Stroke s, int from, int to, float[] a, float[] b) {
@@ -324,7 +352,8 @@ public final class ShapeRecognizer {
         double ang = Math.toDegrees(Math.atan2(l[3] - l[1], l[2] - l[0]));
         double len = Math.hypot(l[2] - l[0], l[3] - l[1]);
         double snapped = Math.round(ang / 45.0) * 45.0;
-        if (Math.abs(snapped - ang) < 6) {
+        boolean axis = Math.round(snapped) % 90 == 0;
+        if (Math.abs(snapped - ang) < (axis ? 8 : 5)) {
             double r = Math.toRadians(snapped);
             l[2] = l[0] + (float) (Math.cos(r) * len);
             l[3] = l[1] + (float) (Math.sin(r) * len);
@@ -363,6 +392,53 @@ public final class ShapeRecognizer {
             dpRec(pts, a, idx, eps, keep);
             dpRec(pts, idx, b, eps, keep);
         }
+    }
+
+    /**
+     * Copia del tratto senza il gruppetto di punti finali registrati mentre la penna restava ferma
+     * (tremolio della mano): allungherebbero il tratto e sporcherebbero il riconoscimento.
+     */
+    private static Stroke withoutHoldTail(Stroke s) {
+        int n = s.n;
+        if (n < 6) return s;
+        float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
+        for (int i = 0; i < n; i++) {
+            minX = Math.min(minX, s.xs[i]); maxX = Math.max(maxX, s.xs[i]);
+            minY = Math.min(minY, s.ys[i]); maxY = Math.max(maxY, s.ys[i]);
+        }
+        float r = Math.max(4f, dist(minX, minY, maxX, maxY) * 0.05f);
+        // riferimento: media degli ultimi punti (l'ultimo da solo trema)
+        float lx = 0, ly = 0;
+        for (int i = n - 5; i < n; i++) { lx += s.xs[i]; ly += s.ys[i]; }
+        lx /= 5; ly /= 5;
+        // k = primo punto da cui in poi il tratto resta tutto vicino alla fine
+        // (un punto isolato più lontano è solo tremolio: ci si ferma a tre punti di fila fuori)
+        int k = 0, out = 0;
+        for (int i = n - 1; i >= 0; i--) {
+            if (dist(s.xs[i], s.ys[i], lx, ly) >= r) { if (++out == 3) { k = i + 3; break; } }
+            else out = 0;
+        }
+        if (k >= n - 2 || k < 3) return s;
+        // il punto finale è la media del gruppetto, non l'ultimo tremolio
+        float cx = 0, cy = 0;
+        for (int i = k; i < n; i++) { cx += s.xs[i]; cy += s.ys[i]; }
+        cx /= (n - k); cy /= (n - k);
+        Stroke t = new Stroke();
+        for (int i = 0; i < k; i++) t.add(s.xs[i], s.ys[i], s.ps[i]);
+        t.add(cx, cy, s.ps[n - 1]);
+        return t;
+    }
+
+    private static ArrayList<float[]> pointsOf(Stroke s) {
+        ArrayList<float[]> pts = new ArrayList<>();
+        for (int i = 0; i < s.n; i++) pts.add(new float[]{s.xs[i], s.ys[i]});
+        return pts;
+    }
+
+    private static float polyLen(ArrayList<float[]> p) {
+        float l = 0;
+        for (int i = 1; i < p.size(); i++) l += dist(p.get(i - 1), p.get(i));
+        return l;
     }
 
     static float dist(float ax, float ay, float bx, float by) { return (float) Math.hypot(bx - ax, by - ay); }

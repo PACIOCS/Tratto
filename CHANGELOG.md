@@ -5,9 +5,13 @@
 #### Modifiche
 - **La nota si apre dove l'avevi lasciata:** chiudendo una nota l'app ricorda il punto che stavi guardando e lo zoom, e alla riapertura torna lì, sia nelle note a pagine sia nella lavagna.
 - **Lavagna: niente più appunti persi:** se aprendo una lavagna nel punto inquadrato non c'è niente di scritto (o la apri per la prima volta con questa versione), la vista si sposta da sola sugli appunti e li inquadra tutti. Dal menu ⋮ c'è anche «Mostra tutti gli appunti», per ritrovarli in qualsiasi momento.
+- **Lazo libero o a rettangolo:** quando scegli il lazo, accanto compaiono i due pulsanti per selezionare a mano libera o tracciando un rettangolo; la scelta resta per le volte successive.
+- **Formattare una sola parola:** seleziona una parte del testo (o metti il cursore dentro una parola) e grassetto, corsivo, sottolineato, barrato, evidenziato, colore e grandezza cambiano solo lì. Senza selezione valgono per tutta la casella, come prima.
 
 #### Correzioni
-- **Linee dritte anche lunghe:** tenendo ferma la penna alla fine di una linea lunga, la linea non veniva più raddrizzata (o diventava una «V»), perché a mano le linee lunghe vengono un po' ad arco. Ora la linea si riconosce anche lunga e un po' incurvata, e gli uncini all'inizio o alla fine del tratto non la rovinano; le «V» disegnate apposta restano «V».
+- **Linee dritte anche lunghe:** tenendo ferma la penna alla fine di una linea lunga, la linea non veniva più raddrizzata, perché a mano le linee lunghe vengono un po' ad arco. Ora si riconosce anche lunga e un po' incurvata, e non la rovinano né gli uncini all'inizio o alla fine né il tremolio della penna tenuta ferma.
+- **Niente più «V» per sbaglio:** una curva diventava spesso una V storta. Ora la V compare solo quando disegni davvero uno spigolo con due bracci dritti; le curve a S e gli archi pronunciati restano come li hai disegnati.
+- **Testo fermo mentre scrivi:** la casella di testo non scorre più al suo interno quando diventa lunga: cresce sul foglio e il testo resta dov'è.
 
 ## 1.0
 

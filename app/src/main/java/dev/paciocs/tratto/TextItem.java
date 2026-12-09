@@ -6,6 +6,8 @@ import android.text.Layout;
 import android.text.StaticLayout;
 import android.text.TextPaint;
 
+import java.util.ArrayList;
+
 public class TextItem extends Item {
     public float x, y, w = 500, size = 28;
     public int color = 0xFF1B1B1F;
@@ -35,6 +37,99 @@ public class TextItem extends Item {
         return android.graphics.Typeface.create(base, ts);
     }
     public boolean hidden = false;
+
+    // ------------------------------------------------------------ formattazione di una parte del testo
+    /** Tipi di pezzo: i bit di stile (BOLD…HIGHLIGHT) più colore e grandezza. */
+    public static final int RUN_COLOR = 32, RUN_SIZE = 64;
+
+    /** Formattazione di un pezzo di testo [start, end): kind = un bit di stile, RUN_COLOR o RUN_SIZE. */
+    public static final class Run {
+        public int start, end, kind;
+        /** Colore ARGB per RUN_COLOR, Float.floatToIntBits(fattore) per RUN_SIZE. */
+        public int value;
+        public Run(int start, int end, int kind, int value) { this.start = start; this.end = end; this.kind = kind; this.value = value; }
+        public boolean same(Run o) { return start == o.start && end == o.end && kind == o.kind && value == o.value; }
+    }
+
+    /** Pezzi formattati a parte (in più rispetto allo stile di tutta la casella). */
+    public ArrayList<Run> runs = new ArrayList<>();
+    private int runsVersion, layoutRunsVersion = -1;
+
+    public void setRuns(java.util.List<Run> r) {
+        runs = new ArrayList<>();
+        for (Run x : r) runs.add(new Run(x.start, x.end, x.kind, x.value));
+        runsVersion++;
+    }
+
+    public boolean sameRuns(TextItem o) {
+        if (runs.size() != o.runs.size()) return false;
+        for (int i = 0; i < runs.size(); i++) if (!runs.get(i).same(o.runs.get(i))) return false;
+        return true;
+    }
+
+    /**
+     * Span che disegna un pezzo formattato. Una sola classe per tutti i tipi, così si riconosce
+     * tra gli span che la tastiera aggiunge da sola (sottolineature di composizione ecc.).
+     * shown: colore da mostrare nell'editor; -1 = colore adattivo del Renderer (sulle carte scure).
+     */
+    public static final class RunSpan extends android.text.style.MetricAffectingSpan {
+        public final int kind, value, shown;
+        public RunSpan(int kind, int value, int shown) { this.kind = kind; this.value = value; this.shown = shown; }
+        public float factor() { return Float.intBitsToFloat(value); }
+
+        @Override public void updateMeasureState(TextPaint tp) { measure(tp); }
+
+        @Override public void updateDrawState(TextPaint tp) {
+            measure(tp);
+            switch (kind) {
+                case UNDERLINE: tp.setUnderlineText(true); break;
+                case STRIKE: tp.setStrikeThruText(true); break;
+                case HIGHLIGHT: tp.bgColor = HIGHLIGHT_COLOR; break;
+                case RUN_COLOR: tp.setColor(shown == -1 ? Renderer.ink(value) : shown); break;
+            }
+        }
+
+        private void measure(TextPaint tp) {
+            if (kind == BOLD || kind == ITALIC) {
+                android.graphics.Typeface old = tp.getTypeface();
+                int want = (old == null ? 0 : old.getStyle()) | (kind == BOLD ? android.graphics.Typeface.BOLD : android.graphics.Typeface.ITALIC);
+                android.graphics.Typeface tf = old == null ? android.graphics.Typeface.defaultFromStyle(want) : android.graphics.Typeface.create(old, want);
+                int fake = want & ~tf.getStyle();
+                if ((fake & android.graphics.Typeface.BOLD) != 0) tp.setFakeBoldText(true);
+                if ((fake & android.graphics.Typeface.ITALIC) != 0) tp.setTextSkewX(-0.25f);
+                tp.setTypeface(tf);
+            } else if (kind == RUN_SIZE) {
+                float f = factor();
+                if (f > 0.05f && f < 20f) tp.setTextSize(tp.getTextSize() * f);
+            }
+        }
+    }
+
+    /** Testo con i pezzi formattati; shownColor converte i colori per l'editor (null = adattivo). */
+    public CharSequence styledText(java.util.function.IntUnaryOperator shownColor) {
+        if (runs.isEmpty()) return text;
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder(text);
+        int len = text.length();
+        for (Run r : runs) {
+            int a = Math.max(0, Math.min(len, r.start)), b = Math.max(0, Math.min(len, r.end));
+            if (b <= a) continue;
+            int shown = r.kind == RUN_COLOR && shownColor != null ? shownColor.applyAsInt(r.value) : -1;
+            sb.setSpan(new RunSpan(r.kind, r.value, shown), a, b, android.text.Spanned.SPAN_EXCLUSIVE_INCLUSIVE);
+        }
+        return sb;
+    }
+
+    /** Legge i pezzi formattati da un testo con RunSpan (quello dell'editor). */
+    public static ArrayList<Run> runsOf(android.text.Spanned s) {
+        ArrayList<Run> out = new ArrayList<>();
+        RunSpan[] sp = s.getSpans(0, s.length(), RunSpan.class);
+        for (RunSpan r : sp) {
+            int a = s.getSpanStart(r), b = s.getSpanEnd(r);
+            if (b > a) out.add(new Run(a, b, r.kind, r.value));
+        }
+        java.util.Collections.sort(out, (x, y) -> x.start != y.start ? Integer.compare(x.start, y.start) : Integer.compare(x.kind, y.kind));
+        return out;
+    }
     /** Se > 0 il testo segue le righe del foglio con questo passo (unità pagina). */
     public float lineStep = 0;
     private float layoutStep = -1;
@@ -47,7 +142,8 @@ public class TextItem extends Item {
     @Override public int type() { return TYPE_TEXT; }
 
     public StaticLayout layout() {
-        if (layout == null || layoutSize != size || layoutW != w || !text.equals(layoutText) || layoutColor != color || layoutStyle != style || layoutStep != lineStep) {
+        if (layout == null || layoutSize != size || layoutW != w || !text.equals(layoutText) || layoutColor != color || layoutStyle != style || layoutStep != lineStep
+                || layoutRunsVersion != runsVersion) {
             TextPaint tp = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
             tp.setTextSize(size);
             tp.setColor(color);
@@ -55,12 +151,14 @@ public class TextItem extends Item {
             tp.setUnderlineText((style & UNDERLINE) != 0);
             tp.setStrikeThruText((style & STRIKE) != 0);
             layoutStyle = style;
-            StaticLayout.Builder b = StaticLayout.Builder.obtain(text, 0, text.length(), tp, Math.max(10, (int) w))
+            CharSequence cs = styledText(null);
+            StaticLayout.Builder b = StaticLayout.Builder.obtain(cs, 0, cs.length(), tp, Math.max(10, (int) w))
                     .setAlignment(align() == 1 ? Layout.Alignment.ALIGN_CENTER : align() == 2 ? Layout.Alignment.ALIGN_OPPOSITE : Layout.Alignment.ALIGN_NORMAL)
                     .setIncludePad(lineStep <= 0);
             if (lineStep > 0) b.setLineSpacing(lineExtra(tp), 1f);
             layout = b.build();
             layoutStep = lineStep;
+            layoutRunsVersion = runsVersion;
             layoutSize = size; layoutW = w; layoutText = text; layoutColor = color;
         }
         return layout;
@@ -105,6 +203,7 @@ public class TextItem extends Item {
     @Override public void restoreFrom(Item o) {
         TextItem t = (TextItem) o;
         x = t.x; y = t.y; w = t.w; size = t.size; color = t.color; text = t.text; style = t.style; lineStep = t.lineStep;
+        setRuns(t.runs);
     }
 
     @Override public void transform(Matrix m, float scale) {

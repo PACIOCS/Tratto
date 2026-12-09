@@ -23,7 +23,7 @@ import java.util.UUID;
 /** Archivio delle note: una cartella per nota con meta.json, content.bin, miniatura, audio, immagini, pdf. */
 public class NoteStore {
     private static final int MAGIC = 0x54524154; // "TRAT"
-    private static final int VERSION = 2;
+    private static final int VERSION = 3;
 
     /** Cartella (si chiamava "materia"): può stare dentro un'altra cartella. */
     public static class Subject {
@@ -261,6 +261,12 @@ public class NoteStore {
                             ti.x = in.readFloat(); ti.y = in.readFloat(); ti.w = in.readFloat(); ti.size = in.readFloat();
                             ti.color = in.readInt(); ti.style = in.readInt(); ti.text = in.readUTF();
                             if (version >= 2) ti.lineStep = in.readFloat();
+                            if (version >= 3) {
+                                int rc = in.readInt();
+                                ArrayList<TextItem.Run> rs = new ArrayList<>();
+                                for (int k = 0; k < rc; k++) rs.add(new TextItem.Run(in.readInt(), in.readInt(), in.readInt(), in.readInt()));
+                                ti.setRuns(rs);
+                            }
                             pg.items.add(ti);
                         } else if (t == Item.TYPE_IMAGE) {
                             ImageItem im = new ImageItem();
@@ -328,6 +334,8 @@ public class NoteStore {
                             out.writeFloat(t.x); out.writeFloat(t.y); out.writeFloat(t.w); out.writeFloat(t.size);
                             out.writeInt(t.color); out.writeInt(t.style); out.writeUTF(t.text);
                             out.writeFloat(t.lineStep);
+                            out.writeInt(t.runs.size());
+                            for (TextItem.Run r : t.runs) { out.writeInt(r.start); out.writeInt(r.end); out.writeInt(r.kind); out.writeInt(r.value); }
                         } else if (it instanceof ImageItem) {
                             ImageItem im = (ImageItem) it;
                             out.writeFloat(im.x); out.writeFloat(im.y); out.writeFloat(im.w); out.writeFloat(im.h);
