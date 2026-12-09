@@ -16,6 +16,9 @@
 - **Foto coi colori veri sulle pagine scure:** con «Pagine scure in modalità scura» le immagini non diventano più negative, né sulla pagina né nella lente o nell'elenco delle pagine.
 - Tolte le penne preferite.
 
+#### Correzioni
+- **Linee dritte anche lunghe:** tenendo ferma la penna alla fine di una linea lunga, la linea non veniva più raddrizzata (o diventava una «V»), perché a mano le linee lunghe vengono un po' ad arco. Ora la linea si riconosce anche lunga e un po' incurvata, e gli uncini all'inizio o alla fine del tratto non la rovinano; le «V» disegnate apposta restano «V».
+
 ## 0.9.7
 
 #### Correzioni

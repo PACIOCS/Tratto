@@ -6,7 +6,13 @@ import java.util.ArrayList;
 public final class ShapeRecognizer {
 
     /** Restituisce i punti della forma riconosciuta (x0,y0,x1,y1,...) o null. */
-    public static float[] recognize(Stroke s) {
+    public static float[] recognize(Stroke s) { return recognize(s, false); }
+
+    /**
+     * hold = la penna è stata tenuta ferma: l'utente chiede esplicitamente una forma,
+     * quindi la linea viene accettata anche se il tratto è un po' incurvato.
+     */
+    public static float[] recognize(Stroke s, boolean hold) {
         int n = s.n;
         if (n < 4) return null;
         float minX = Float.MAX_VALUE, minY = Float.MAX_VALUE, maxX = -Float.MAX_VALUE, maxY = -Float.MAX_VALUE;
@@ -20,15 +26,17 @@ public final class ShapeRecognizer {
         if (diag < 12) return null;
         float endGap = dist(s.xs[0], s.ys[0], s.xs[n - 1], s.ys[n - 1]);
 
-        // --- linea: tratto quasi dritto (anche se tremolante)
+        // --- linea: tratto quasi dritto (anche se tremolante o incurvato dal polso).
+        // La retta è quella che passa meglio tra tutti i punti (asse principale), non la corda
+        // tra primo e ultimo punto: così le linee lunghe, che a mano vengono un po' ad arco,
+        // e gli uncini all'inizio/fine del tratto non fanno fallire il riconoscimento.
         if (endGap > 0.7f * len) {
-            float sumDev = 0, maxDev = 0;
-            for (int i = 0; i < n; i++) {
-                float d = segDist(s.xs[i], s.ys[i], s.xs[0], s.ys[0], s.xs[n - 1], s.ys[n - 1]);
-                sumDev += d; maxDev = Math.max(maxDev, d);
-            }
-            if (sumDev / n < endGap * 0.06f && maxDev < Math.max(6f, endGap * 0.16f)) {
-                float[] l = {s.xs[0], s.ys[0], s.xs[n - 1], s.ys[n - 1]};
+            float[] fit = fitLine(s);
+            float span = dist(fit[0], fit[1], fit[2], fit[3]);
+            float meanTol = hold ? 0.075f : 0.045f, maxTol = hold ? 0.2f : 0.13f;
+            if (span > 0 && fit[4] < span * meanTol && fit[5] < Math.max(6f, span * maxTol)
+                    && !isCorner(s, diag)) {
+                float[] l = {fit[0], fit[1], fit[2], fit[3]};
                 snapAngle(l);
                 return l;
             }
@@ -107,6 +115,66 @@ public final class ShapeRecognizer {
     }
 
     // ------------------------------------------------------------------
+
+    /**
+     * Retta di regressione (asse principale) dei punti del tratto.
+     * Restituisce {x0, y0, x1, y1, scartoMedio, scartoMassimo}: gli estremi sono le proiezioni
+     * più lontane sulla retta, con (x0,y0) dalla parte in cui il tratto è cominciato.
+     */
+    private static float[] fitLine(Stroke s) {
+        int n = s.n;
+        double mx = 0, my = 0;
+        for (int i = 0; i < n; i++) { mx += s.xs[i]; my += s.ys[i]; }
+        mx /= n; my /= n;
+        double sxx = 0, syy = 0, sxy = 0;
+        for (int i = 0; i < n; i++) {
+            double dx = s.xs[i] - mx, dy = s.ys[i] - my;
+            sxx += dx * dx; syy += dy * dy; sxy += dx * dy;
+        }
+        double ang = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+        double ux = Math.cos(ang), uy = Math.sin(ang);
+        double tMin = Double.MAX_VALUE, tMax = -Double.MAX_VALUE, sum = 0, max = 0;
+        for (int i = 0; i < n; i++) {
+            double dx = s.xs[i] - mx, dy = s.ys[i] - my;
+            double t = dx * ux + dy * uy;
+            double d = Math.abs(-dx * uy + dy * ux);
+            tMin = Math.min(tMin, t); tMax = Math.max(tMax, t);
+            sum += d; max = Math.max(max, d);
+        }
+        double t0 = (s.xs[0] - mx) * ux + (s.ys[0] - my) * uy;
+        double t1 = (s.xs[n - 1] - mx) * ux + (s.ys[n - 1] - my) * uy;
+        double a = tMin, b = tMax;
+        if (t0 > t1) { a = tMax; b = tMin; }
+        return new float[]{(float) (mx + ux * a), (float) (my + uy * a),
+                (float) (mx + ux * b), (float) (my + uy * b), (float) (sum / n), (float) max};
+    }
+
+    /**
+     * Vero spigolo (una "V" voluta) e non una linea incurvata: due bracci dritti
+     * che cambiano direzione di almeno 35°.
+     */
+    private static boolean isCorner(Stroke s, float diag) {
+        ArrayList<float[]> pts = new ArrayList<>();
+        for (int i = 0; i < s.n; i++) pts.add(new float[]{s.xs[i], s.ys[i]});
+        ArrayList<float[]> simp = dp(pts, diag * 0.07f);
+        if (simp.size() != 3) return false;
+        float[] a = simp.get(0), b = simp.get(1), c = simp.get(2);
+        double turn = Math.abs(Math.atan2(c[1] - b[1], c[0] - b[0]) - Math.atan2(b[1] - a[1], b[0] - a[0]));
+        if (turn > Math.PI) turn = 2 * Math.PI - turn;
+        if (Math.toDegrees(turn) < 35) return false;
+        // bracci dritti: lo scarto medio di ogni braccio è piccolo rispetto alla sua lunghezza
+        int k = 0;
+        while (k < s.n && (s.xs[k] != b[0] || s.ys[k] != b[1])) k++;
+        return armStraight(s, 0, k, a, b) && armStraight(s, k, s.n - 1, b, c);
+    }
+
+    private static boolean armStraight(Stroke s, int from, int to, float[] a, float[] b) {
+        float l = dist(a, b);
+        if (l < 1e-3f || to <= from) return true;
+        float sum = 0;
+        for (int i = from; i <= to; i++) sum += segDist(s.xs[i], s.ys[i], a[0], a[1], b[0], b[1]);
+        return sum / (to - from + 1) < l * 0.04f;
+    }
 
     private static float[] arrow(ArrayList<float[]> p) {
         // linea lunga + due alette corte alla fine: A-B (asta), B-C, C-D o simili

@@ -1796,7 +1796,7 @@ public class CanvasView extends View {
     /** Penna ferma: trasforma il tratto in forma (o in linea retta per l'evidenziatore). */
     private void onHold() {
         if (live == null || shapeLocked || live.n < 4) return;
-        float[] shape = live.tool == Stroke.HIGHLIGHTER ? ShapeRecognizer.straight(live) : ShapeRecognizer.recognize(live);
+        float[] shape = live.tool == Stroke.HIGHLIGHTER ? ShapeRecognizer.straight(live) : ShapeRecognizer.recognize(live, true);
         if (shape == null) return;
         ShapeRecognizer.apply(live, shape);
         shapeLocked = true;
