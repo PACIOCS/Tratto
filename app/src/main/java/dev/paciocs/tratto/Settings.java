@@ -48,6 +48,12 @@ public final class Settings {
     public static int stylusButton(Context c) { return clamp(i(c, "stylusButton", BUTTON_ERASER), 0, 3); }
     public static void setStylusButton(Context c, int v) { put(c, "stylusButton", v); }
 
+    /** Clic del tasto della penna in aria (senza scrivere): come la squeeze della Pencil Pro su iPad. */
+    public static final int CLICK_PALETTE = 0, CLICK_ERASER = 1, CLICK_LASSO = 2, CLICK_PREVIOUS = 3, CLICK_NONE = 4;
+    public static final String[] CLICK_NAMES = {"Tavolozza rapida", "Gomma", "Lazo", "Strumento precedente", "Nessuna azione"};
+    public static int stylusClick(Context c) { return clamp(i(c, "stylusClick", CLICK_PALETTE), 0, 4); }
+    public static void setStylusClick(Context c, int v) { put(c, "stylusClick", v); }
+
     /** Dopo un tratto fatto con lo strumento gomma, torna allo strumento precedente. */
     public static boolean eraserReturns(Context c) { return b(c, "eraserReturns", false); }
     public static void setEraserReturns(Context c, boolean v) { put(c, "eraserReturns", v); }
@@ -66,8 +72,14 @@ public final class Settings {
     public static void setHaptics(Context c, boolean v) { put(c, "haptics", v); }
 
     /** In modalità scura le pagine chiare vengono mostrate con i colori invertiti. */
-    public static boolean darkPages(Context c) { return b(c, "darkPages", true); }
-    public static void setDarkPages(Context c, boolean v) { put(c, "darkPages", v); }
+    private static Boolean darkPagesCache;
+    /** Letta a ogni disegno delle miniature: tenuta in memoria. */
+    public static boolean darkPages(Context c) {
+        Boolean v = darkPagesCache;
+        if (v == null) darkPagesCache = v = b(c, "darkPages", true);
+        return v;
+    }
+    public static void setDarkPages(Context c, boolean v) { darkPagesCache = v; put(c, "darkPages", v); }
 
     public static boolean hoverCursor(Context c) { return b(c, "hoverCursor", true); }
     public static void setHoverCursor(Context c, boolean v) { put(c, "hoverCursor", v); }

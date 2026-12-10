@@ -579,6 +579,70 @@ public final class Icons {
                 rrect(c, 10.5f, 10.5f, 20.5f, 20.5f, 1.5f);
                 break;
 
+            case "diagram":
+                // mappa: un blocco in alto collegato a due sotto
+                rrect(c, 8f, 3f, 16f, 8.5f, 1.5f);
+                rrect(c, 2.5f, 15.5f, 10.5f, 21f, 1.5f);
+                rrect(c, 13.5f, 15.5f, 21.5f, 21f, 1.5f);
+                poly(c, false, 12, 8.5f, 12, 12, 6.5f, 12, 6.5f, 15.5f);
+                line(c, 12, 12, 17.5f, 12);
+                line(c, 17.5f, 12, 17.5f, 15.5f);
+                break;
+
+            case "link":
+                // collegamento: due nodi e una freccia
+                c.drawCircle(5.5f, 17.5f, 2.8f, STROKE);
+                rrect(c, 14f, 3.5f, 21f, 9.5f, 1.5f);
+                line(c, 7.6f, 15.4f, 13.2f, 9.8f);
+                poly(c, false, 9.6f, 9.6f, 13.4f, 9.6f, 13.4f, 13.4f);
+                break;
+
+            case "layout":
+                // disposizione automatica: albero ordinato
+                rrect(c, 9f, 2.5f, 15f, 7f, 1.2f);
+                rrect(c, 2.5f, 17f, 8.5f, 21.5f, 1.2f);
+                rrect(c, 9f, 17f, 15f, 21.5f, 1.2f);
+                rrect(c, 15.5f, 17f, 21.5f, 21.5f, 1.2f);
+                line(c, 12, 7, 12, 17);
+                line(c, 5.5f, 12, 18.5f, 12);
+                line(c, 5.5f, 12, 5.5f, 17);
+                line(c, 18.5f, 12, 18.5f, 17);
+                break;
+
+            case "speaker":
+                poly(c, true, 3.5f, 9.5f, 7.5f, 9.5f, 12.5f, 5f, 12.5f, 19f, 7.5f, 14.5f, 3.5f, 14.5f);
+                P.reset();
+                P.moveTo(15.5f, 9f); P.quadTo(17.5f, 12f, 15.5f, 15f);
+                c.drawPath(P, STROKE);
+                P.reset();
+                P.moveTo(18f, 6.5f); P.quadTo(22f, 12f, 18f, 17.5f);
+                c.drawPath(P, STROKE);
+                break;
+
+            case "puzzle": {
+                // plugin: tessera di puzzle
+                P.reset();
+                P.moveTo(4f, 8f);
+                P.lineTo(9f, 8f);
+                P.cubicTo(8f, 4.5f, 13f, 4.5f, 12f, 8f);
+                P.lineTo(17f, 8f);
+                P.lineTo(17f, 12f);
+                P.cubicTo(20.5f, 11f, 20.5f, 16f, 17f, 15f);
+                P.lineTo(17f, 20f);
+                P.lineTo(4f, 20f);
+                P.close();
+                c.drawPath(P, STROKE);
+                break;
+            }
+
+            case "blocks":
+                // blocchi pronti: forme diverse
+                rrect(c, 3f, 3f, 11f, 9f, 2.5f);
+                c.drawCircle(17f, 6f, 3.5f, STROKE);
+                poly(c, true, 7f, 13f, 11f, 17f, 7f, 21f, 3f, 17f);
+                rrect(c, 13f, 14f, 21f, 20f, 0.8f);
+                break;
+
             default:
                 break;
         }

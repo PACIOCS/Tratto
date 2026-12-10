@@ -60,7 +60,8 @@ import java.util.concurrent.Executors;
 
 public class EditorActivity extends Activity implements CanvasView.Host {
 
-    private static final int REQ_IMAGE = 11, REQ_SAVE_PDF = 12, REQ_MIC = 13;
+    private static final int REQ_IMAGE = 11, REQ_SAVE_PDF = 12, REQ_MIC = 13, REQ_DIAGRAM = 15;
+    private View diagramAction;
 
     private NoteStore store;
     private Note note;
@@ -155,6 +156,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         selectTool(CanvasView.TOOL_PEN);
         refreshHistory();
         Ui.styleWindow(this);
+        // «Nuova mappa» dalla libreria: si apre subito l'editor delle mappe
+        if (b == null && getIntent().getBooleanExtra("newDiagram", false)) canvas.post(() -> openDiagram(null, null));
     }
 
     private int themeAtCreate = -1;
@@ -172,15 +175,29 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         if (recorder != null) stopRecording();
         if (player != null && player.isPlaying()) player.pause();
         saveNow(true);
+        // indice della scrittura (per la ricerca): alla chiusura, non a ogni salvataggio automatico
+        if (indexDirty && note != null && Settings.indexing(this) && Ink.available(this)) {
+            indexDirty = false;
+            Ink.indexNote(this, note);
+        }
         if (changedForBackup && DriveBackup.connected(this)) { DriveBackup.schedule(this, true); changedForBackup = false; }
         saveToolPrefs();
         saveView();
-        if (note != null && note.pages != null) {
-            try {
-                Bitmap th = PdfTools.renderThumbnail(note);
-                final Note n = note;
-                bg.execute(() -> PdfTools.saveThumbnail(n, th));
-            } catch (Throwable t) { t.printStackTrace(); }
+        // miniatura: solo se la nota è cambiata (o non c'è), disegnata da una copia della prima pagina fuori dal thread
+        // principale, così il ritorno alla libreria è immediato
+        if (note != null && note.pages != null && !note.pages.isEmpty() && (thumbDirty || !note.file("thumb.png").exists())) {
+            thumbDirty = false;
+            final Note n = new Note();
+            n.id = note.id; n.dir = note.dir; n.whiteboard = note.whiteboard; n.hasPdf = note.hasPdf;
+            n.paper = note.paper; n.template = note.template; n.sizeIndex = note.sizeIndex; n.title = note.title;
+            n.pages = new ArrayList<>();
+            n.pages.add(note.pages.get(0).deepCopy());
+            bg.execute(() -> {
+                try {
+                    Bitmap th = PdfTools.renderThumbnail(n);
+                    PdfTools.saveThumbnail(n, th);
+                } catch (Throwable t) { t.printStackTrace(); }
+            });
         }
     }
 
@@ -217,6 +234,9 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         viewPrefs().edit().putString(note.id, v[0] + "," + v[1] + "," + v[2]).apply();
     }
 
+    /** La prima pagina va ridisegnata nella miniatura alla chiusura. */
+    private boolean thumbDirty, indexDirty;
+
     private void saveNow() { saveNow(false); }
 
     private void saveNow(boolean sync) {
@@ -231,7 +251,6 @@ public class EditorActivity extends Activity implements CanvasView.Host {
                 catch (Exception ex) { runOnUiThread(() -> Ui.toast(this, "Errore di salvataggio: " + ex.getMessage())); }
             });
             dirty = false;
-            if (Settings.indexing(this) && Ink.available(this)) Ink.indexNote(this, note);
         } catch (Exception e) {
             Ui.toast(this, "Errore di salvataggio: " + e.getMessage());
         }
@@ -300,6 +319,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         selectionBar.setElevation(dp(8));
         selectionBar.setPadding(dp(4), dp(2), dp(4), dp(2));
         selectionBar.setVisibility(View.GONE);
+        addSelAction("Modifica mappa", this::editSelectedDiagram);
+        diagramAction = selectionBar.getChildAt(selectionBar.getChildCount() - 1);
         addSelAction("In testo", this::convertSelectionToText);
         addSelAction("Taglia", () -> canvas.cutSelection());
         addSelAction("Copia", () -> { canvas.copySelection(); Ui.toast(this, "Copiato"); });
@@ -1147,6 +1168,72 @@ public class EditorActivity extends Activity implements CanvasView.Host {
 
     @Override public void onEraserDone() { selectTool(prevTool); }
 
+    // ------------------------------------------------ tasto della penna e tavolozza rapida
+
+    private QuickPalette quickPalette;
+
+    @Override public void onStylusButtonClick(float x, float y) {
+        stylusClick(canvas.getLeft() + x, canvas.getTop() + y);
+    }
+
+    /** Alcune penne (Android 14+, o con driver propri) mandano il tasto come tasto della tastiera. */
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
+        int k = e.getKeyCode();
+        if (k == android.view.KeyEvent.KEYCODE_STYLUS_BUTTON_PRIMARY || k == android.view.KeyEvent.KEYCODE_STYLUS_BUTTON_SECONDARY
+                || k == android.view.KeyEvent.KEYCODE_STYLUS_BUTTON_TERTIARY || k == android.view.KeyEvent.KEYCODE_STYLUS_BUTTON_TAIL) {
+            if (e.getAction() == android.view.KeyEvent.ACTION_UP && canvas != null) {
+                float x = canvas.lastPenX >= 0 ? canvas.lastPenX : canvas.getWidth() / 2f;
+                float y = canvas.lastPenY >= 0 ? canvas.lastPenY : canvas.getHeight() / 2f;
+                stylusClick(canvas.getLeft() + x, canvas.getTop() + y);
+            }
+            return true;
+        }
+        return super.dispatchKeyEvent(e);
+    }
+
+    private void stylusClick(float x, float y) {
+        if (editingText != null) return;
+        switch (Settings.stylusClick(this)) {
+            case Settings.CLICK_PALETTE: toggleQuickPalette(x, y); break;
+            case Settings.CLICK_ERASER: selectTool(canvas.tool == CanvasView.TOOL_ERASER ? prevTool : CanvasView.TOOL_ERASER); break;
+            case Settings.CLICK_LASSO: selectTool(canvas.tool == CanvasView.TOOL_LASSO ? prevTool : CanvasView.TOOL_LASSO); break;
+            case Settings.CLICK_PREVIOUS: {
+                int t = prevTool;
+                prevTool = canvas.tool;
+                selectTool(t);
+                break;
+            }
+            default: return;
+        }
+        if (Settings.haptics(this)) canvas.performHapticFeedback(android.view.HapticFeedbackConstants.CONFIRM);
+    }
+
+    private void toggleQuickPalette(float x, float y) {
+        if (quickPalette != null && quickPalette.isOpen()) { quickPalette.close(); return; }
+        quickPalette = QuickPalette.show(stage, x, y, new QuickPalette.Host() {
+            @Override public int tool() { return canvas.tool; }
+            @Override public void pickTool(int t) { selectTool(t); }
+            @Override public int[] colors() {
+                int t = canvas.tool;
+                if (t == CanvasView.TOOL_HIGHLIGHTER) return hlSwatches;
+                return penSwatches;
+            }
+            @Override public int currentColor() { return EditorActivity.this.currentColor(); }
+            @Override public void pickColor(int c) {
+                int t = canvas.tool;
+                if (t != CanvasView.TOOL_PEN && t != CanvasView.TOOL_HIGHLIGHTER && t != CanvasView.TOOL_TEXT) selectTool(CanvasView.TOOL_PEN);
+                setCurrentColor(c);
+            }
+            @Override public float[] widths() {
+                int t = canvas.tool;
+                return t == CanvasView.TOOL_PEN ? penWidths : t == CanvasView.TOOL_HIGHLIGHTER ? hlWidths : null;
+            }
+            @Override public float currentWidth() { return canvas.tool == CanvasView.TOOL_HIGHLIGHTER ? canvas.hlWidth : canvas.penWidth; }
+            @Override public void pickWidth(float w) { setWidth(w); }
+            @Override public int uiColor(int c) { return uiInk(c); }
+        }, () -> quickPalette = null);
+    }
+
     @Override public void onTitleTap() { renameNote(); }
 
     private void selectTool(int t) {
@@ -1414,6 +1501,21 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         // tavolozza completa, come per le cartelle
         ColorGrid g = new ColorGrid(this, currentColor(), c -> { cb.pick(c); if (pw[0] != null) pw[0].dismiss(); });
         box.addView(g, new LinearLayout.LayoutParams(Math.min(dp(320), getResources().getDisplayMetrics().widthPixels - dp(48)), -2));
+        // tavolozze dei plugin installati
+        for (Plugins.Palette plp : Plugins.palettes(this)) {
+            box.addView(heading(plp.name));
+            Flow f = new Flow(this);
+            for (int col : plp.colors) {
+                View sw = new View(this);
+                sw.setBackground(Ui.outline(col, Ui.LINE, Math.max(1, dp(1)), dp(14)));
+                sw.setContentDescription(plp.name);
+                sw.setOnClickListener(v -> { cb.pick(col); if (pw[0] != null) pw[0].dismiss(); });
+                ViewGroup.MarginLayoutParams ml = new ViewGroup.MarginLayoutParams(dp(28), dp(28));
+                ml.setMargins(0, 0, dp(8), dp(8));
+                f.addView(sw, ml);
+            }
+            box.addView(f);
+        }
         // colore personalizzato: tonalità + luminosità
         box.addView(heading("Personalizzato"));
         final float[] hsv = new float[3];
@@ -1773,6 +1875,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     private void positionSelectionBar() {
         if (!canvas.hasSelection()) { selectionBar.setVisibility(View.GONE); return; }
         selectionBar.setVisibility(View.VISIBLE);
+        int dv = canvas.selectedDiagram() != null ? View.VISIBLE : View.GONE;
+        if (diagramAction.getVisibility() != dv) diagramAction.setVisibility(dv);
         int maxW = Math.max(dp(120), stage.getWidth() - dp(16));
         selectionBar.measure(View.MeasureSpec.makeMeasureSpec(maxW, View.MeasureSpec.AT_MOST), View.MeasureSpec.UNSPECIFIED);
         ViewGroup.LayoutParams slp = selectionBar.getLayoutParams();
@@ -2346,6 +2450,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     private void showInsertMenu(View anchor) {
         LinearLayout box = menuBox();
         final PopupWindow[] pw = new PopupWindow[1];
+        box.addView(menuRow("diagram", "Mappa o diagramma", "Con blocchi pronti, basi da cui partire" + (DiagramAI.available() ? " o con l'IA" : ""), false,
+                v -> { if (pw[0] != null) pw[0].dismiss(); openDiagram(null, null); }));
         box.addView(menuRow("image", "Immagine dalla galleria", null, false, v -> { if (pw[0] != null) pw[0].dismiss(); pickImage(); }));
         if (Ink.available(this))
             box.addView(menuRow("scan", "Scansiona documento", "Con la fotocamera, raddrizzato in automatico", false,
@@ -2395,6 +2501,16 @@ public class EditorActivity extends Activity implements CanvasView.Host {
 
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if (req == REQ_DIAGRAM) {
+            if (res != RESULT_OK || data == null || data.getStringExtra("file") == null) return;
+            String file = data.getStringExtra("file");
+            int w = data.getIntExtra("w", 1), h = data.getIntExtra("h", 1);
+            String old = data.getStringExtra("oldFile");
+            selectTool(CanvasView.TOOL_LASSO);
+            if (old != null) canvas.replaceDiagram(old, file, w, h);
+            else canvas.insertImage(file, w, h);
+            return;
+        }
         if (req == REQ_SCAN) {
             if (res == RESULT_OK && data != null) insertScannedPages(DocScanner.pagesFromResult(data));
             return;
@@ -2418,6 +2534,33 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         } else if (req == REQ_SAVE_PDF) {
             exportPdfTo(uri);
         }
+    }
+
+    // ======================================================================= mappe
+
+    /** Apre l'editor delle mappe: nuova (diagramId null) o da modificare. */
+    void openDiagram(String diagramId, String oldFile) {
+        commitText();
+        saveNow();
+        Intent i = new Intent(this, DiagramActivity.class);
+        i.putExtra("dir", note.dir.getAbsolutePath());
+        i.putExtra("noteId", note.id);
+        i.putExtra("page", canvas.currentPage());
+        if (diagramId != null) i.putExtra("diagramId", diagramId);
+        if (oldFile != null) i.putExtra("oldFile", oldFile);
+        if (getIntent().getBooleanExtra("newDiagram", false)) {
+            i.putExtra("ai", getIntent().getBooleanExtra("diagramAi", false));
+            getIntent().removeExtra("newDiagram");
+        }
+        startActivityForResult(i, REQ_DIAGRAM);
+    }
+
+    private void editSelectedDiagram() {
+        ImageItem im = canvas.selectedDiagram();
+        if (im == null) return;
+        String id = Diagram.idFromImage(im.file);
+        if (!new File(note.dir, Diagram.jsonName(id)).exists()) { Ui.toast(this, "Questa mappa non si può più modificare"); return; }
+        openDiagram(id, im.file);
     }
 
     // ======================================================================= esportazione
@@ -2714,7 +2857,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         box.addView(menuDivider());
         box.addView(menuRow("duplicate", "Apri un'altra nota affiancata", null, false, v -> { close.run(); openSideBySide(); }));
         box.addView(menuRow("settings", "Impostazioni", null, false, v -> { close.run(); startActivity(new Intent(this, SettingsActivity.class)); }));
-        TextView g = Ui.text(this, "Due dita: annulla · Tre dita: ripeti · Pizzica: zoom · Tasto della penna: gomma", 12, Ui.FAINT);
+        TextView g = Ui.text(this, "Due dita: annulla · Tre dita: ripeti · Pizzica: zoom · Tasto della penna: tienilo premuto per la gomma, un clic apre la tavolozza rapida", 12, Ui.FAINT);
         g.setPadding(dp(12), dp(8), dp(12), dp(4));
         box.addView(g);
         pw[0] = showMenu(anchor, box, 340);
@@ -3124,6 +3267,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
 
     private void markDirty() {
         dirty = true;
+        thumbDirty = true;
+        indexDirty = true;
         changedForBackup = true;
         handler.removeCallbacks(saveRunnable);
         handler.postDelayed(saveRunnable, 2500);
@@ -3152,19 +3297,28 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     private Boolean lastShownInverted;
 
     @Override public void onPageChanged(int current, int total) {
-        pageIndicator.setText((current + 1) + " / " + total);
+        String pt = (current + 1) + " / " + total;
+        if (!pt.equals(lastPageText)) { lastPageText = pt; pageIndicator.setText(pt); }
         // la lavagna è infinita: il contatore delle pagine non ha senso
-        pageIndicator.setVisibility(note != null && note.whiteboard ? View.GONE : View.VISIBLE);
+        int vis = note != null && note.whiteboard ? View.GONE : View.VISIBLE;
+        if (pageIndicator.getVisibility() != vis) pageIndicator.setVisibility(vis);
         if (optionsOpen && canvas.tool == CanvasView.TOOL_TEXT && current != optionsPage) refreshOptions();
         boolean inv = canvas.shownColor(0xFF000000) != 0xFF000000;
         if (lastShownInverted == null || lastShownInverted != inv) { lastShownInverted = inv; refreshSwatches(); }
         updateZoomLabel();
     }
 
+    private int lastZoom = -1;
+    private String lastPageText;
+
     private void updateZoomLabel() {
         if (zoomLabel == null) return;
-        zoomLabel.setText(canvas.zoomPercent() + "%");
-        zoomLabel.setTextColor(canvas.zoomPercent() == 100 ? Ui.MUTED : Ui.INK);
+        // setText rifà il layout di tutta la finestra: solo quando la percentuale cambia davvero
+        int z = canvas.zoomPercent();
+        if (z == lastZoom) return;
+        lastZoom = z;
+        zoomLabel.setText(z + "%");
+        zoomLabel.setTextColor(z == 100 ? Ui.MUTED : Ui.INK);
     }
 
     // ----------------------------------------------------------------- foglio vuoto

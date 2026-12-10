@@ -253,7 +253,11 @@ public class NoteStore {
                             s.uniform = in.readBoolean(); s.recId = in.readInt(); s.timeMs = in.readInt();
                             int np = in.readInt();
                             s.xs = new float[Math.max(np, 4)]; s.ys = new float[Math.max(np, 4)]; s.ps = new float[Math.max(np, 4)];
-                            for (int k = 0; k < np; k++) { s.xs[k] = in.readFloat(); s.ys[k] = in.readFloat(); s.ps[k] = in.readFloat(); }
+                            // punti letti in blocco (stesso formato big-endian di readFloat, molto più veloce)
+                            byte[] buf = new byte[np * 12];
+                            in.readFully(buf);
+                            java.nio.FloatBuffer fb = java.nio.ByteBuffer.wrap(buf).asFloatBuffer();
+                            for (int k = 0; k < np; k++) { s.xs[k] = fb.get(); s.ys[k] = fb.get(); s.ps[k] = fb.get(); }
                             s.n = np;
                             pg.items.add(s);
                         } else if (t == Item.TYPE_TEXT) {
@@ -328,7 +332,11 @@ public class NoteStore {
                             out.writeByte(s.tool); out.writeByte(s.style); out.writeInt(s.color); out.writeFloat(s.width);
                             out.writeBoolean(s.uniform); out.writeInt(s.recId); out.writeInt(s.timeMs);
                             out.writeInt(s.n);
-                            for (int k = 0; k < s.n; k++) { out.writeFloat(s.xs[k]); out.writeFloat(s.ys[k]); out.writeFloat(s.ps[k]); }
+                            // punti scritti in blocco (stesso formato big-endian di writeFloat)
+                            java.nio.ByteBuffer bb = java.nio.ByteBuffer.allocate(s.n * 12);
+                            java.nio.FloatBuffer fb = bb.asFloatBuffer();
+                            for (int k = 0; k < s.n; k++) { fb.put(s.xs[k]); fb.put(s.ys[k]); fb.put(s.ps[k]); }
+                            out.write(bb.array(), 0, s.n * 12);
                         } else if (it instanceof TextItem) {
                             TextItem t = (TextItem) it;
                             out.writeFloat(t.x); out.writeFloat(t.y); out.writeFloat(t.w); out.writeFloat(t.size);

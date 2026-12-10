@@ -59,6 +59,8 @@ public class CanvasView extends View {
         void onEraserDone();
         /** Tocco sul nome della nota, sopra la prima pagina. */
         default void onTitleTap() { }
+        /** Clic del tasto della penna senza scrivere (in aria): x, y in coordinate della tela. */
+        default void onStylusButtonClick(float x, float y) { }
     }
 
     // ------------------------------------------------------------ stato documento
@@ -1271,8 +1273,40 @@ public class CanvasView extends View {
         return t == MotionEvent.TOOL_TYPE_STYLUS || t == MotionEvent.TOOL_TYPE_ERASER;
     }
 
+    // -------- tasto della penna premuto e rilasciato senza scrivere (clic in aria)
+
+    private static final int STYLUS_BUTTONS = MotionEvent.BUTTON_STYLUS_PRIMARY | MotionEvent.BUTTON_STYLUS_SECONDARY
+            | MotionEvent.BUTTON_SECONDARY | MotionEvent.BUTTON_TERTIARY;
+    private boolean btnDown, btnUsed;
+    private long btnDownAt;
+    public float lastPenX = -1, lastPenY = -1;
+
+    private void stylusButtons(MotionEvent e, boolean touching) {
+        if (!isStylus(e, 0)) return;
+        int bs = e.getButtonState() & STYLUS_BUTTONS;
+        long t = e.getEventTime();
+        if (bs != 0 && !btnDown) { btnDown = true; btnDownAt = t; btnUsed = touching; }
+        else if (bs != 0 && touching) btnUsed = true;
+        else if (bs == 0 && btnDown) {
+            btnDown = false;
+            if (!btnUsed && t - btnDownAt < 1500 && host != null) host.onStylusButtonClick(e.getX(), e.getY());
+        }
+    }
+
+    @Override public boolean onGenericMotionEvent(MotionEvent e) {
+        int a = e.getActionMasked();
+        if ((a == MotionEvent.ACTION_BUTTON_PRESS || a == MotionEvent.ACTION_BUTTON_RELEASE) && isStylus(e, 0)) {
+            lastPenX = e.getX(); lastPenY = e.getY();
+            stylusButtons(e, false);
+            return true;
+        }
+        return super.onGenericMotionEvent(e);
+    }
+
     @Override public boolean onHoverEvent(MotionEvent e) {
         if (isStylus(e, 0)) {
+            lastPenX = e.getX(); lastPenY = e.getY();
+            stylusButtons(e, false);
             // la penna vicina serve solo al palm rejection: niente cursore e niente ridisegni,
             // così il sistema non lavora mentre la punta si avvicina per scrivere
             stylusSeen = true;
@@ -1285,6 +1319,11 @@ public class CanvasView extends View {
     @Override public boolean onTouchEvent(MotionEvent e) {
         if (note == null) return false;
         int action = e.getActionMasked();
+        // tasto premuto mentre la punta tocca: serve per scrivere (gomma/evidenziatore/lazo), non è un clic
+        if (isStylus(e, 0) && (e.getButtonState() & STYLUS_BUTTONS) != 0) {
+            if (!btnDown) { btnDown = true; btnDownAt = e.getEventTime(); }
+            btnUsed = true;
+        }
         switch (action) {
             case MotionEvent.ACTION_DOWN: {
                 scroller.forceFinished(true);
@@ -1395,7 +1434,7 @@ public class CanvasView extends View {
                     unitsPerPx = upx;
                     frontPush();
                     updateTail(e, idx);
-                    invalidate();
+                    if (!frontLive()) invalidate();
                 } else if (state == S_NAV) {
                     moveNav(e);
                 } else if (state == S_TAP) {
@@ -1797,7 +1836,16 @@ public class CanvasView extends View {
                 addLaser(inkPage, x, y);
                 break;
         }
-        invalidate();
+        if (!frontLive()) invalidate();
+    }
+
+    /**
+     * Il tratto in corso è disegnato direttamente sullo schermo dallo strato immediato: ridisegnare la tela a ogni
+     * movimento non aggiunge nulla (drawLive esce subito) e ruba tempo alla GPU. Alla fine del tratto si ridisegna.
+     */
+    private boolean frontLive() {
+        return live != null && front != null && frontWorks && frontOn && frontOf == live
+                && (inkTool == TOOL_PEN || (inkTool == TOOL_HIGHLIGHTER && !hlStraight));
     }
 
     public void inkEnd() {
@@ -1975,13 +2023,17 @@ public class CanvasView extends View {
             }
             if (!hit) continue;
             if (eraserMode == ERASE_PARTIAL) {
+                // taglio preciso: prima si infittiscono i punti (passo pari a una frazione della gomma), così si toglie
+                // solo il pezzo sotto la gomma anche su linee con pochi punti (forme, tratti veloci)
+                Stroke src = (Stroke) s.copy();
+                src.densify(Math.max(0.3f, rr / 4));
                 ArrayList<Stroke> parts = new ArrayList<>();
                 Stroke cur = null;
-                for (int k = 0; k < s.n; k++) {
-                    boolean inside = Math.hypot(s.xs[k] - x, s.ys[k] - y) <= rr;
+                for (int k = 0; k < src.n; k++) {
+                    boolean inside = Math.hypot(src.xs[k] - x, src.ys[k] - y) <= rr;
                     if (inside) { cur = null; continue; }
                     if (cur == null) { cur = s.copyProps(); parts.add(cur); }
-                    cur.add(s.xs[k], s.ys[k], s.ps[k]);
+                    cur.add(src.xs[k], src.ys[k], src.ps[k]);
                 }
                 pg.items.remove(i);
                 int ins = i;
@@ -2391,6 +2443,40 @@ public class CanvasView extends View {
         sel.add(im);
         setSelection(pi, sel);
         changed();
+    }
+
+    /** La mappa scelta, se la selezione è proprio una sola mappa (immagine «diagram_…»). */
+    public ImageItem selectedDiagram() {
+        if (selection.size() != 1 || !(selection.get(0) instanceof ImageItem)) return null;
+        ImageItem im = (ImageItem) selection.get(0);
+        return Diagram.idFromImage(im.file) != null ? im : null;
+    }
+
+    /** Sostituisce l'immagine di una mappa dopo le modifiche: stessa posizione e larghezza, altezza dalle nuove proporzioni. */
+    public void replaceDiagram(String oldFile, String file, int bw, int bh) {
+        for (int pi = 0; pi < note.pages.size(); pi++) {
+            Page pg = note.pages.get(pi);
+            for (Item it : pg.items) {
+                if (!(it instanceof ImageItem) || !oldFile.equals(((ImageItem) it).file)) continue;
+                ImageItem im = (ImageItem) it;
+                ArrayList<Item> items = new ArrayList<>();
+                items.add(im);
+                ArrayList<Item> before = new ArrayList<>();
+                before.add(im.copy());
+                float w = im.w, h = w * bh / Math.max(1f, bw);
+                if (!note.whiteboard && h > pg.h - 20) { h = pg.h - 20; w = h * bw / Math.max(1f, bh); }
+                im.file = file; im.w = w; im.h = h;
+                if (!note.whiteboard) im.y = Math.max(10, Math.min(pg.h - h - 10, im.y));
+                ArrayList<Item> after = new ArrayList<>();
+                after.add(im.copy());
+                pg.touch();
+                history.push(new History.Modify(pg, items, before, after));
+                setSelection(pi, items);
+                changed();
+                return;
+            }
+        }
+        insertImage(file, bw, bh);
     }
 
     // ================================================================ pagine

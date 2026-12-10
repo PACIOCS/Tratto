@@ -146,7 +146,13 @@ public class SettingsActivity extends Activity {
         number("Stabilizzazione del tratto", "Rende più morbide le linee incerte", 0, 100, 1,
                 () -> Settings.smoothing(c), v -> Settings.setSmoothing(c, v),
                 v -> v == 0 ? "Nessuna" : v + "%");
-        choice("Tasto della penna", null, BUTTON, () -> Settings.stylusButton(c), v -> Settings.setStylusButton(c, v));
+        choice("Tasto della penna mentre scrivi", "Tieni premuto il tasto e scrivi", BUTTON, () -> Settings.stylusButton(c), v -> Settings.setStylusButton(c, v));
+        choice("Clic del tasto della penna", "Premi il tasto con la punta sollevata, vicino allo schermo", Settings.CLICK_NAMES,
+                () -> Settings.stylusClick(c), v -> Settings.setStylusClick(c, v));
+        Row penTest = new Row("Prova il tasto della penna", "Mostra cosa riceve Tratto dalla tua penna");
+        penTest.setChevron();
+        penTest.setOnClickListener(v -> PenTest.show(this));
+        addRow(penTest);
         toggle("Torna alla penna dopo aver cancellato", "Dopo un tratto con la gomma riprende lo strumento precedente",
                 Settings.eraserReturns(c), v -> Settings.setEraserReturns(c, v));
         toggle("Vibrazione", "Un leggero riscontro su gesti e azioni",

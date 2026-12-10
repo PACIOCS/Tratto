@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2
+
+#### Modifiche
+- **Mappe e diagrammi:** dal menu Inserisci (o da «Nuova mappa» nella libreria) si apre l'editor delle mappe. Si parte da una base pronta (mappa concettuale, mappa mentale, diagramma di flusso, linea del tempo, causa ed effetto, confronto, le 5 W, riassunto di un capitolo, problema di matematica) e si aggiungono blocchi già disegnati: concetto, dettaglio, esempio, definizione, parola chiave, da ricordare, data, persona, luogo, domanda, passi e decisioni. Tocco doppio per scrivere, trascina per spostare, tieni premuto un blocco e trascinalo su un altro per collegarli. La mappa si dispone da sola ad albero, a raggiera, in orizzontale o come linea del tempo, oppure la lasci dove la metti. Finita, entra nella nota come immagine; toccala col lazo e scegli «Modifica mappa» per cambiarla quando vuoi.
+- **Mappe con l'IA, anche per DSA e BES:** l'IA crea la mappa da un argomento o dagli appunti della pagina, con blocchi brevi fatti di parole chiave, pittogrammi e colori diversi per ogni livello. «Allarga con l'IA» aggiunge sotto-concetti al blocco scelto. Per tutti ci sono l'alta leggibilità, il TUTTO MAIUSCOLO, il testo più grande e la lettura ad alta voce, che evidenzia un blocco alla volta.
+- **Plugin:** nuova sezione Plugin, nella barra laterale e nel menu. Tavolozze, blocchi e basi per le mappe e strumenti per l'assistente di studio fatti dalla comunità nella raccolta pubblica su GitHub. Sono solo dati, mai programmi: ogni plugin viene controllato da un bot prima di essere approvato, e Tratto lo ricontrolla prima di installarlo. Si possono attivare, disattivare, aggiornare e togliere in ogni momento.
+- **Tasto della penna:** un clic del tasto laterale (per esempio sulla Honor Choice Pen) apre la tavolozza rapida a ruota attorno alla punta, con strumenti, colori e spessori. In Impostazioni › Penna e scrittura si può scegliere cosa fa il clic (tavolozza, gomma, lazo, strumento precedente) e c'è «Prova il tasto della penna» per vedere se la tua penna lo manda all'app.
+- **Più veloce:** l'app è più leggera (circa un terzo in meno), si avvia prima, apre e salva le note più in fretta e, mentre scrivi, ridisegna meno lo schermo. Le miniature delle note si aggiornano solo se la nota è cambiata.
+- **IA più affidabile:** se un modello di Gemini non è disponibile o ha finito la quota, Tratto ne prova da solo un altro e si ricorda per qualche giorno quelli che non funzionano con la tua chiave. I messaggi di errore spiegano cosa fare.
+
+#### Correzioni
+- **Gomma parziale precisa:** la gomma che cancella solo un pezzo del tratto taglia esattamente dove passa, anche sui tratti con pochi punti, invece di togliere pezzi più grandi.
+
 ## 1.1
 
 #### Modifiche

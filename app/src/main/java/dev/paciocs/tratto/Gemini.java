@@ -32,14 +32,18 @@ public final class Gemini {
     // ---------------------------------------------------------------- preferenze
 
     public static String apiKey(Context c) { return Secrets.get(c, "gemini_key"); }
-    public static void setApiKey(Context c, String k) { Secrets.put(c, "gemini_key", k == null ? "" : k.trim()); }
+    public static void setApiKey(Context c, String k) {
+        Secrets.put(c, "gemini_key", k == null ? "" : k.trim());
+        resetBad(c);
+    }
     public static boolean configured(Context c) { return !apiKey(c).isEmpty(); }
 
     /** Nome completo del modello ("models/…"), "" se non ancora scelto. */
     public static String model(Context c) {
         android.content.SharedPreferences p = Settings.prefs(c);
         // dalla 0.9.3 si parte in automatico (prima veniva fissato un modello, spesso di una generazione vecchia)
-        if (!p.getBoolean("gemini_auto_v2", false)) p.edit().putBoolean("gemini_auto_v2", true).remove("gemini_model").apply();
+        // dalla 1.2 di nuovo in automatico: ripiega da solo sui modelli gratuiti se uno scelto non è nel piano
+        if (!p.getBoolean("gemini_auto_v3", false)) p.edit().putBoolean("gemini_auto_v3", true).remove("gemini_model").apply();
         return p.getString("gemini_model", "");
     }
     public static void setModel(Context c, String m) { Settings.prefs(c).edit().putString("gemini_model", m).apply(); }
@@ -67,7 +71,9 @@ public final class Gemini {
         String token = "";
         do {
             String url = BASE + "models?pageSize=200" + (token.isEmpty() ? "" : "&pageToken=" + Net.enc(token));
-            JSONObject r = Net.json(url, "GET", headers(key), null);
+            JSONObject r;
+            try { r = Net.json(url, "GET", headers(key), null); }
+            catch (Net.HttpError e) { e.gemini = true; throw e; }
             JSONArray a = r.optJSONArray("models");
             if (a != null) for (int i = 0; i < a.length(); i++) {
                 JSONObject m = a.optJSONObject(i);
@@ -107,24 +113,102 @@ public final class Gemini {
         return s;
     }
 
-    /** Il modello non è incluso nel piano della chiave (quota zero), oppure non esiste più. */
+    /** Problema della chiave o dell'account (non del modello): inutile provare altri modelli. */
+    static boolean keyProblem(Net.HttpError e) {
+        String b = e.lower();
+        return b.contains("api_key_invalid") || b.contains("api key not valid") || b.contains("api key expired")
+                || b.contains("user location is not supported") || b.contains("location is not supported")
+                || (e.code == 403 && (b.contains("service_disabled") || b.contains("has not been used in project")))
+                || e.code == 401;
+    }
+
+    /**
+     * Il modello non è incluso nel piano della chiave (quota zero, fatturazione richiesta), oppure non esiste più.
+     * Viene ricordato e saltato nelle richieste successive.
+     */
     static boolean unavailable(Net.HttpError e) {
-        String b = e.body == null ? "" : e.body.toLowerCase(java.util.Locale.ROOT);
+        if (keyProblem(e)) return false;
+        String b = e.lower();
         if (e.code == 404) return true;
-        if (e.code == 429 && (b.contains("limit: 0") || b.contains("\"limit\": 0") || b.contains("quota_value\": \"0"))) return true;
+        if (e.code == 429 && (b.contains("limit: 0") || b.contains("\"limit\": 0") || b.contains("quota_value\": \"0")
+                || b.contains("billing"))) return true;
+        if (b.contains("billing") || b.contains("paid tier") || b.contains("upgrade your plan") || b.contains("not available on the free tier")
+                || b.contains("free tier is not available")) return true;
+        if ("FAILED_PRECONDITION".equals(e.status())) return true;
+        if (e.code == 403 && "PERMISSION_DENIED".equals(e.status())) return true;
         return e.code == 400 && (b.contains("not supported") || b.contains("not found") || b.contains("is not available"));
     }
 
     /** Vale la pena riprovare la stessa richiesta con un altro modello. */
     private static boolean tryAnother(Net.HttpError e) {
-        return unavailable(e) || e.code == 429 || e.code == 503 || e.code == 500;
+        return !keyProblem(e) && (unavailable(e) || e.code == 429 || e.code == 503 || e.code == 500 || e.code == 504 || e.code == 403);
+    }
+
+    /** Fra gli errori ricevuti, quello che spiega meglio perché nessun modello ha risposto. */
+    private static Net.HttpError worst(List<Net.HttpError> errs) {
+        Net.HttpError pick = null;
+        int pr = 99;
+        for (Net.HttpError e : errs) {
+            int r = rank(e);
+            if (r < pr) { pr = r; pick = e; }
+        }
+        return pick;
+    }
+
+    private static int rank(Net.HttpError e) {
+        if (keyProblem(e)) return 0;
+        String b = e.lower();
+        if (b.contains("billing") || "FAILED_PRECONDITION".equals(e.status()) || e.code == 403) return 1;
+        if (e.code == 429 && !unavailable(e) && (b.contains("perday") || b.contains("per_day") || b.contains("per day"))) return 2;
+        if (e.code == 429 && !unavailable(e)) return 3;
+        if (e.code == 503 || e.code == 500) return 4;
+        if (unavailable(e)) return 5;
+        return 6;
     }
 
     private static List<ModelInfo> cachedModels;
     private static String cachedFor;
-    /** Modelli che con questa chiave non sono disponibili (quota zero): saltati per un giorno. */
-    private static final java.util.Set<String> bad = java.util.Collections.synchronizedSet(new java.util.HashSet<>());
-    private static long badSince;
+    /**
+     * Modelli che con questa chiave non sono disponibili (quota zero, fatturazione): ricordati per una settimana
+     * anche dopo la chiusura dell'app, così non si riprovano a ogni richiesta.
+     */
+    private static java.util.Map<String, Long> bad;
+    private static final long BAD_MS = 7L * 24 * 3600 * 1000;
+
+    private static String keyTag(String key) { return Integer.toHexString(key.hashCode()); }
+
+    private static synchronized java.util.Map<String, Long> bad(Context c) {
+        if (bad != null) return bad;
+        bad = new java.util.HashMap<>();
+        android.content.SharedPreferences p = Settings.prefs(c);
+        if (!keyTag(apiKey(c)).equals(p.getString("gemini_bad_for", ""))) return bad;
+        long now = System.currentTimeMillis();
+        try {
+            JSONObject o = new JSONObject(p.getString("gemini_bad", "{}"));
+            for (java.util.Iterator<String> it = o.keys(); it.hasNext(); ) {
+                String k = it.next();
+                long t = o.optLong(k);
+                if (now - t < BAD_MS) bad.put(k, t);
+            }
+        } catch (Exception ignored) { }
+        return bad;
+    }
+
+    private static synchronized void markBad(Context c, String m) {
+        bad(c).put(m, System.currentTimeMillis());
+        Settings.prefs(c).edit().putString("gemini_bad", new JSONObject(bad).toString())
+                .putString("gemini_bad_for", keyTag(apiKey(c))).apply();
+    }
+
+    private static synchronized boolean isBad(Context c, String m) { return bad(c).containsKey(m); }
+
+    /** Nuova chiave: si dimenticano i modelli esclusi con la precedente. */
+    static synchronized void resetBad(Context c) {
+        bad = new java.util.HashMap<>();
+        cachedModels = null;
+        cachedFor = null;
+        Settings.prefs(c).edit().remove("gemini_bad").remove("gemini_bad_for").apply();
+    }
 
     /** Impegno richiesto: deciso dall'app in base alla complessità della richiesta. */
     public static final int LOW = 0, MEDIUM = 1, HIGH = 2;
@@ -149,18 +233,17 @@ public final class Gemini {
     private static List<ModelInfo> models(String key) throws IOException {
         synchronized (Gemini.class) {
             if (cachedModels == null || !key.equals(cachedFor)) { cachedModels = listModels(key); cachedFor = key; }
-            if (System.currentTimeMillis() - badSince > 24L * 3600 * 1000) { bad.clear(); badSince = System.currentTimeMillis(); }
             return cachedModels;
         }
     }
 
     /** Il migliore di quel tipo nell'ultima generazione disponibile (versione più alta; stabile prima di anteprima). */
-    private static String best(List<ModelInfo> ms, String kind, double minVersion) {
+    private static String best(Context c, List<ModelInfo> ms, String kind, double minVersion) {
         String pick = null;
         double pv = -1;
         boolean pPreview = true;
         for (ModelInfo m : ms) {
-            if (!kind.equals(kind(m.name)) || bad.contains(m.name)) continue;
+            if (!kind.equals(kind(m.name)) || isBad(c, m.name)) continue;
             String n = m.name.toLowerCase(java.util.Locale.ROOT);
             if (n.contains("gemma") || n.contains("thinking") || n.contains("learnlm") || n.contains("tts")) continue;
             double v = version(m.name);
@@ -181,7 +264,11 @@ public final class Gemini {
         ArrayList<String> out = new ArrayList<>();
         List<ModelInfo> ms;
         try { ms = models(key); }
-        catch (IOException e) {
+        catch (Net.HttpError e) {
+            e.gemini = true;
+            if (!auto(c) && !keyProblem(e)) { out.add(model(c)); return out; }
+            throw e;
+        } catch (IOException e) {
             if (!auto(c)) { out.add(model(c)); return out; }
             throw e;
         }
@@ -193,15 +280,36 @@ public final class Gemini {
         String[] order = effort == HIGH ? new String[]{"pro", "flash", "lite"}
                 : effort == LOW ? new String[]{"lite", "flash", "pro"} : new String[]{"flash", "pro", "lite"};
         for (String k : order) {
-            String b = best(ms, k, min);
+            String b = best(c, ms, k, min);
             if (b != null && !out.contains(b)) out.add(b);
         }
         if (out.isEmpty()) {
             // nessun modello dell'ultima generazione disponibile: il più recente che c'è
             for (String k : order) {
-                String b = best(ms, k, 0);
+                String b = best(c, ms, k, 0);
                 if (b != null && !out.contains(b)) out.add(b);
             }
+        }
+        // ripiego: i Flash e Flash-Lite più recenti di qualsiasi generazione (inclusi nel piano gratuito)
+        for (String k : new String[]{"flash", "lite"}) {
+            String b = best(c, ms, k, 0);
+            if (b != null && !out.contains(b)) out.add(b);
+        }
+        // poi gli altri Flash stabili, dal più recente
+        ArrayList<String> others = new ArrayList<>();
+        for (ModelInfo m : ms) {
+            String k = kind(m.name), n = m.name.toLowerCase(java.util.Locale.ROOT);
+            if ((k.equals("flash") || k.equals("lite")) && !out.contains(m.name) && !n.contains("preview") && !n.contains("exp"))
+                others.add(m.name);
+        }
+        others.sort((x, y) -> Double.compare(version(y), version(x)));
+        for (int i = 0; i < Math.min(3, others.size()); i++) out.add(others.get(i));
+        boolean allBad = !out.isEmpty();
+        for (String m : out) if (!isBad(c, m)) { allBad = false; break; }
+        if (allBad) {
+            // tutti esclusi: forse il piano è cambiato, si riprova da capo
+            synchronized (Gemini.class) { bad(c).clear(); }
+            Settings.prefs(c).edit().remove("gemini_bad").apply();
         }
         if (out.isEmpty()) throw new IOException("Nessun modello Gemini disponibile per questa chiave");
         return out;
@@ -303,6 +411,7 @@ public final class Gemini {
         String key = apiKey(c);
         if (key.isEmpty()) throw new IOException("Manca la chiave API di Gemini (Impostazioni › Assistente AI)");
         Net.HttpError first = null;
+        ArrayList<Net.HttpError> errs = new ArrayList<>();
         for (String model : candidates(c, key, req.effort)) {
             boolean thinking = true;
             for (int attempt = 0; attempt < 2; attempt++) {
@@ -313,20 +422,23 @@ public final class Gemini {
                 } catch (org.json.JSONException e) {
                     throw new IOException(e);
                 } catch (Net.HttpError e) {
+                    e.gemini = true;
                     // un modello che non accetta la regolazione del ragionamento: si riprova senza
                     if (thinking && e.code == 400 && e.body != null && e.body.toLowerCase(java.util.Locale.ROOT).contains("thinking")) {
                         thinking = false;
                         continue;
                     }
                     if (!tryAnother(e)) throw e;
-                    if (unavailable(e)) bad.add(model);
+                    if (unavailable(e)) markBad(c, model);
                     if (first == null) first = e;
+                    errs.add(e);
                     break;
                 }
             }
         }
-        if (first == null) throw new IOException("Gemini non ha risposto");
-        throw first;
+        Net.HttpError w = worst(errs);
+        if (w == null) throw new IOException("Gemini non ha risposto");
+        throw w;
     }
 
     /** Un modello di riserva ha funzionato: se quello scelto non è proprio disponibile, si passa a questo. */
@@ -357,6 +469,7 @@ public final class Gemini {
         if (key.isEmpty()) throw new IOException("Manca la chiave API di Gemini (Impostazioni › Assistente AI)");
         HttpURLConnection con = null;
         Net.HttpError first = null;
+        ArrayList<Net.HttpError> errs = new ArrayList<>();
         java.util.ArrayDeque<String> queue = new java.util.ArrayDeque<>(candidates(c, key, req.effort));
         java.util.HashSet<String> noThinking = new java.util.HashSet<>();
         while (!queue.isEmpty()) {
@@ -373,16 +486,21 @@ public final class Gemini {
             if (code >= 200 && code < 300) { con = k; adopt(c, model, first); break; }
             try { Net.readText(k); } // lancia HttpError
             catch (Net.HttpError e) {
+                e.gemini = true;
                 if (e.code == 400 && e.body != null && e.body.toLowerCase(java.util.Locale.ROOT).contains("thinking") && noThinking.add(model)) {
                     queue.addFirst(model);
                     continue;
                 }
                 if (!tryAnother(e)) throw e;
-                if (unavailable(e)) bad.add(model);
+                if (unavailable(e)) markBad(c, model);
                 if (first == null) first = e;
+                errs.add(e);
             }
         }
-        if (con == null) throw first != null ? first : new IOException("Gemini non ha risposto");
+        if (con == null) {
+            Net.HttpError w = worst(errs);
+            throw w != null ? w : new IOException("Gemini non ha risposto");
+        }
         StringBuilder all = new StringBuilder();
         try (BufferedReader br = new BufferedReader(new InputStreamReader(con.getInputStream(), StandardCharsets.UTF_8))) {
             String line;
@@ -403,6 +521,37 @@ public final class Gemini {
             con.disconnect();
         }
         return all.toString();
+    }
+
+    // ---------------------------------------------------------------- errori
+
+    /** Messaggio comprensibile per un errore dell'API Gemini, con il testo di Google tra parentesi. */
+    static String explain(Net.HttpError h) {
+        String b = h.lower();
+        String gm = h.serverMessage();
+        String g = gm.isEmpty() ? "" : " (Google: «" + gm + "»)";
+        if (b.contains("api_key_invalid") || b.contains("api key not valid") || h.code == 401)
+            return "Chiave API non valida: controllala o creane una nuova su Google AI Studio" + g;
+        if (b.contains("api key expired")) return "La chiave API è scaduta: creane una nuova su Google AI Studio" + g;
+        if (b.contains("location is not supported") || b.contains("not available in your country"))
+            return "L'API Gemini non è disponibile nel paese da cui ti colleghi" + g;
+        if (b.contains("service_disabled") || b.contains("has not been used in project"))
+            return "L'API Gemini non è attiva nel progetto Google della chiave: crea la chiave da Google AI Studio (aistudio.google.com/apikey)" + g;
+        if (b.contains("billing") || b.contains("paid tier") || "FAILED_PRECONDITION".equals(h.status()))
+            return "Google chiede la fatturazione per questa chiave o questi modelli e nessun modello gratuito ha risposto. "
+                    + "Crea una chiave gratuita in Google AI Studio (progetto senza fatturazione) oppure scegli Modello › Automatico" + g;
+        if (h.code == 429 && unavailable(h))
+            return "Nessun modello Gemini disponibile col piano gratuito di questa chiave (quota zero): scegli Modello › Automatico o un modello «Flash»" + g;
+        if (h.code == 429) {
+            if (b.contains("perday") || b.contains("per_day") || b.contains("per day"))
+                return "Hai finito le richieste gratuite di oggi per Gemini: si azzerano domani" + g;
+            return "Troppe richieste in poco tempo (il piano gratuito di Gemini ha un limite al minuto): riprova tra un minuto";
+        }
+        if (h.code == 403) return "Accesso negato dalla chiave API: controlla le limitazioni della chiave in Google AI Studio" + g;
+        if (h.code == 503 || h.code == 500 || h.code == 504)
+            return "Il servizio Gemini è momentaneamente sovraccarico o non disponibile: riprova tra poco" + g;
+        if (h.code == 404) return "Il modello di Gemini scelto non esiste più: scegli Modello › Automatico" + g;
+        return "Errore di Gemini " + h.getMessage();
     }
 
     // ---------------------------------------------------------------- schemi JSON

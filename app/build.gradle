@@ -10,14 +10,17 @@ android {
         applicationId = 'dev.paciocs.tratto'
         minSdk = 29
         targetSdk = 36
-        versionCode = 18
-        versionName = '1.1'
+        versionCode = 19
+        versionName = '1.2'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
     }
 
     buildTypes {
         release {
-            minifyEnabled = false
+            // R8: toglie il codice inutilizzato delle librerie e ottimizza il resto (avvio più rapido, APK più piccolo)
+            minifyEnabled = true
+            shrinkResources = true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             signingConfig = signingConfigs.debug
         }
     }
@@ -35,6 +38,9 @@ dependencies {
     implementation 'com.google.android.gms:play-services-auth:22.0.0'
     // inchiostro a bassa latenza: il tratto si disegna direttamente nel buffer sullo schermo
     implementation 'androidx.graphics:graphics-core:1.0.4'
+    // applica il profilo di avvio (src/main/baseline-prof.txt) anche alle installazioni fuori dal Play Store:
+    // tela, penna e libreria partono già compilate invece che interpretate
+    implementation 'androidx.profileinstaller:profileinstaller:1.4.1'
 }
 
 // il CHANGELOG.md del progetto finisce negli asset: l'app lo mostra dopo ogni aggiornamento («Novità»)

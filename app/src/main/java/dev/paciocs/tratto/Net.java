@@ -23,6 +23,8 @@ public final class Net {
     public static final class HttpError extends IOException {
         public final int code;
         public final String body;
+        /** Errore dell'API Gemini (per i messaggi dedicati in explain). */
+        public boolean gemini;
 
         HttpError(int code, String body) {
             super(describe(code, body));
@@ -38,6 +40,24 @@ public final class Net {
             } catch (Exception ignored) { }
             return "HTTP " + code + (msg != null && !msg.isEmpty() ? ": " + msg : "");
         }
+
+        private JSONObject error() {
+            try { return new JSONObject(body).optJSONObject("error"); } catch (Exception e) { return null; }
+        }
+
+        /** Messaggio del server così com'è (es. "API key not valid…"), "" se manca. */
+        public String serverMessage() {
+            JSONObject e = error();
+            return e == null ? "" : e.optString("message", "").trim();
+        }
+
+        /** Stato di Google (RESOURCE_EXHAUSTED, PERMISSION_DENIED, FAILED_PRECONDITION…), "" se manca. */
+        public String status() {
+            JSONObject e = error();
+            return e == null ? "" : e.optString("status", "");
+        }
+
+        public String lower() { return body == null ? "" : body.toLowerCase(java.util.Locale.ROOT); }
     }
 
     public static HttpURLConnection open(String url, String method, Map<String, String> headers) throws IOException {
@@ -113,15 +133,7 @@ public final class Net {
         if (t instanceof java.net.SocketTimeoutException) return "Il server non ha risposto in tempo";
         if (t instanceof HttpError) {
             HttpError h = (HttpError) t;
-            if (h.code == 429 && Gemini.unavailable(h))
-                return "Nessun modello Gemini disponibile col piano gratuito di questa chiave: in Impostazioni › Assistente AI › Modello scegline uno «Flash»";
-            if (h.code == 429) {
-                String b = h.body == null ? "" : h.body.toLowerCase(java.util.Locale.ROOT);
-                if (b.contains("perday") || b.contains("per_day") || b.contains("per day"))
-                    return "Hai finito le richieste gratuite di oggi per Gemini: si azzerano domani";
-                return "Troppe richieste in poco tempo (il piano gratuito di Gemini ha un limite al minuto): riprova tra un minuto";
-            }
-            if (h.code == 400 && h.getMessage().contains("API key")) return "Chiave API non valida";
+            if (h.gemini) return Gemini.explain(h);
             if (h.code == 403) return "Accesso negato: " + h.getMessage();
             return h.getMessage();
         }

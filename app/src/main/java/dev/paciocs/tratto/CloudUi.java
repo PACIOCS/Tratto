@@ -293,7 +293,7 @@ public final class CloudUi {
                             if (then != null) then.run();
                         });
                     } catch (Throwable ex) {
-                        post(a, () -> { v.setEnabled(true); Ui.toast(a, "Chiave non valida: " + Net.explain(ex)); });
+                        post(a, () -> { v.setEnabled(true); Ui.toast(a, Net.explain(ex)); });
                     }
                 });
             });

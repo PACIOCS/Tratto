@@ -1,0 +1,8 @@
+# Profilo di avvio scritto a mano: tutto il codice di Tratto e l'inchiostro a bassa latenza vanno compilati
+# subito (AOT), invece di partire interpretati a ogni installazione e dopo ogni aggiornamento.
+HSPLdev/paciocs/tratto/**;->**(**)**
+Ldev/paciocs/tratto/**;
+HSPLandroidx/graphics/lowlatency/**;->**(**)**
+Landroidx/graphics/lowlatency/**;
+HSPLandroidx/graphics/surface/**;->**(**)**
+Landroidx/graphics/surface/**;

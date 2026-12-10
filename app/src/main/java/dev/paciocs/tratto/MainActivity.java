@@ -259,6 +259,20 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams ail = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
             ail.setMargins(dp(12), dp(4), dp(12), dp(4));
             sideCol.addView(ai, ail);
+            LinearLayout plug = navRowBase(false);
+            View pic = new View(this);
+            pic.setBackground(new IconDrawable("puzzle", Ui.MUTED, dp(18)));
+            plug.addView(pic, new LinearLayout.LayoutParams(dp(18), dp(18)));
+            TextView pit = Ui.text(this, "Plugin", 14, Ui.INK);
+            pit.setSingleLine(true);
+            LinearLayout.LayoutParams pitl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            pitl.leftMargin = dp(12);
+            plug.addView(pit, pitl);
+            plug.setOnClickListener(v -> startActivity(new Intent(this, PluginsActivity.class)));
+            plug.setContentDescription("Plugin");
+            LinearLayout.LayoutParams pll = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(40));
+            pll.setMargins(dp(12), 0, dp(12), dp(4));
+            sideCol.addView(plug, pll);
             sideCol.addView(fdiv, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
 
             // piè di pagina: backup e aspetto
@@ -550,7 +564,9 @@ public class MainActivity extends Activity {
         Sheet sh = new Sheet(this).width(280)
                 .item("pen", "Nuova nota", this::showNewNoteDialog)
                 .item("board", "Nuova lavagna infinita", this::showNewWhiteboardDialog)
-                .divider()
+                .item("diagram", "Nuova mappa", "Blocchi pronti e basi da cui partire", false, false, () -> createDiagramNote(false));
+        if (DiagramAI.available()) sh.item("sparkle", "Nuova mappa con l'IA", "Anche in stile DSA e BES", false, false, () -> createDiagramNote(true));
+        sh.divider()
                 .item("pdf", "Importa PDF", this::pickPdf);
         if (scan) sh.item("scan", "Scansiona documento", this::startScan);
         sh.show(anchor);
@@ -1210,6 +1226,7 @@ public class MainActivity extends Activity {
         }
         sh.divider();
         sh.item("checklist", "Assistente di studio", () -> startActivity(new Intent(this, StudyActivity.class)));
+        sh.item("puzzle", "Plugin", () -> startActivity(new Intent(this, PluginsActivity.class)));
         sh.item("import", "Backup e ripristino", this::showBackupDialog);
         sh.item("settings", "Impostazioni", () -> startActivity(new Intent(this, SettingsActivity.class)));
         sh.show(anchor);
@@ -1990,6 +2007,19 @@ public class MainActivity extends Activity {
                 .show();
     }
 
+    /** Nuova mappa: una lavagna con dentro la mappa, che si apre subito nell'editor delle mappe. */
+    private void createDiagramNote(boolean ai) {
+        Note n = store.createWhiteboard("Mappa " + titleDate.format(new Date()), currentSubjectId(), 0, prefs.getInt("wb_paper", 0));
+        try {
+            store.save(n);
+        } catch (Exception e) {
+            e.printStackTrace();
+            Ui.toast(this, "Impossibile creare la mappa");
+            return;
+        }
+        startActivity(new Intent(this, EditorActivity.class).putExtra("noteId", n.id).putExtra("newDiagram", true).putExtra("diagramAi", ai));
+    }
+
     private void createWhiteboard(int template, int paper) {
         prefs.edit().putInt("wb_template", template).putInt("wb_paper", paper).apply();
         Note n = store.createWhiteboard("Lavagna " + titleDate.format(new Date()), currentSubjectId(), template, paper);
@@ -2224,8 +2254,11 @@ public class MainActivity extends Activity {
             c.drawRect(0, 0, w, h, fill);
             // in modalità scura le pagine chiare si vedono invertite come nell'editor
             boolean inv = Ui.dark && Settings.darkPages(getContext()) && !Templates.isDark(note.paper);
-            int layer = inv ? c.saveLayer(0, 0, w, h, invertPaint) : -1;
-            if (bitmap != null && !bitmap.isRecycled()) {
+            boolean hasBmp = bitmap != null && !bitmap.isRecycled();
+            // con la miniatura basta il filtro sul disegno della bitmap: niente livello fuori schermo per ogni scheda
+            int layer = inv && !hasBmp ? c.saveLayer(0, 0, w, h, invertPaint) : -1;
+            if (hasBmp) {
+                bmpPaint.setColorFilter(inv ? invertPaint.getColorFilter() : null);
                 float s = w / (float) bitmap.getWidth();
                 float bh = bitmap.getHeight() * s;
                 float top = bh >= h ? 0 : (h - bh) / 2f;
