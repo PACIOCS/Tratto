@@ -47,6 +47,7 @@ public class SettingsActivity extends Activity {
     protected void onCreate(Bundle savedInstanceState) {
         Ui.init(this);
         super.onCreate(savedInstanceState);
+        savedState = savedInstanceState;
         setContentView(buildUi());
         Ui.styleWindow(this);
     }
@@ -54,7 +55,62 @@ public class SettingsActivity extends Activity {
     // =====================================================================
     // struttura
 
+    // categorie a sinistra (come nelle impostazioni di sistema dei tablet), opzioni della scelta a destra
+    private static final String[][] CATEGORIES = {
+            {"Aspetto", "palette", "Tema, pagine scure, schermo intero"},
+            {"Penna e scrittura", "pen", "Penna, tasto, forme, gesti, riconoscimento"},
+            {"Pagine e audio", "pages", "Fogli, nomi delle note, registrazioni"},
+            {"Assistente AI", "sparkle", "IA sul dispositivo e Gemini"},
+            {"Backup", "folder", "Google Drive"},
+            {"Plugin", "puzzle", "Tavolozze, blocchi, basi, strumenti"},
+            {"Informazioni", "settings", "Novità, versione, crediti"},
+    };
+    private static final java.util.Map<String, String> SECTION_CATEGORY = new java.util.HashMap<>();
+    static {
+        String[][] m = {
+                {"Novità", "Informazioni"}, {"Informazioni", "Informazioni"}, {"Crediti", "Informazioni"},
+                {"Aspetto", "Aspetto"},
+                {"Penna e scrittura", "Penna e scrittura"}, {"Forme", "Penna e scrittura"}, {"Gesti", "Penna e scrittura"},
+                {"Riconoscimento della scrittura", "Penna e scrittura"},
+                {"Pagine", "Pagine e audio"}, {"Registrazioni audio", "Pagine e audio"},
+                {"Google Drive", "Backup"},
+                {"Assistente AI", "Assistente AI"}, {"Gemini online (seconda opzione)", "Assistente AI"},
+                {"Plugin", "Plugin"},
+        };
+        for (String[] r : m) SECTION_CATEGORY.put(r[0], r[1]);
+    }
+
+    private final java.util.LinkedHashMap<String, LinearLayout> pages = new java.util.LinkedHashMap<>();
+    private String current;
+    private boolean twoPane, showingList;
+    private LinearLayout nav, pageHost;
+    private View listPane, detailPane;
+    private ScrollView scroll;
+    private TextView title;
+
+    @Override protected void onSaveInstanceState(Bundle out) {
+        super.onSaveInstanceState(out);
+        if (current != null) out.putString("category", current);
+        out.putBoolean("list", showingList);
+    }
+
+    @Override public void onConfigurationChanged(android.content.res.Configuration c) {
+        super.onConfigurationChanged(c);
+        boolean two = c.screenWidthDp >= 720;
+        if (two != twoPane) { setContentView(buildUi()); Ui.styleWindow(this); }
+    }
+
     private View buildUi() {
+        twoPane = getResources().getConfiguration().screenWidthDp >= 720;
+        if (current == null) {
+            current = getIntent().getStringExtra("category");
+            Bundle saved = savedState;
+            if (saved != null) { current = saved.getString("category", current); showingList = saved.getBoolean("list", !twoPane); }
+            else showingList = !twoPane && current == null;
+            if (current == null) current = CATEGORIES[0][0];
+        }
+        if (twoPane) showingList = false;
+
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.BAR);
@@ -67,9 +123,9 @@ public class SettingsActivity extends Activity {
         bar.setBackgroundColor(Ui.BAR);
         IconButton back = new IconButton(this, "back");
         back.setContentDescription("Indietro");
-        back.setOnClickListener(v -> finish());
+        back.setOnClickListener(v -> goBack());
         bar.addView(back, new LinearLayout.LayoutParams(dp(44), dp(44)));
-        TextView title = Ui.text(this, "Impostazioni", 20, Ui.INK);
+        title = Ui.text(this, "Impostazioni", 20, Ui.INK);
         title.setTypeface(Ui.MEDIUM);
         title.setSingleLine(true);
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
@@ -78,28 +134,54 @@ public class SettingsActivity extends Activity {
         root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
         root.addView(hairline(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
-        // contenuto scorrevole, largo al massimo 720dp e centrato
-        ScrollView scroll = new ScrollView(this);
+        LinearLayout body = new LinearLayout(this);
+        body.setOrientation(LinearLayout.HORIZONTAL);
+        root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // elenco delle categorie, con la versione in fondo
+        LinearLayout list = new LinearLayout(this);
+        list.setOrientation(LinearLayout.VERTICAL);
+        list.setBackgroundColor(Ui.BAR);
+        ScrollView ls = new ScrollView(this);
+        nav = new LinearLayout(this);
+        nav.setOrientation(LinearLayout.VERTICAL);
+        nav.setPadding(dp(12), dp(12), dp(12), dp(12));
+        ls.addView(nav);
+        list.addView(ls, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        TextView ver = Ui.text(this, "Versione " + versionName(), 12, Ui.MUTED);
+        ver.setPadding(dp(24), dp(8), dp(24), dp(16));
+        list.addView(ver);
+        listPane = list;
+        body.addView(list, twoPane ? new LinearLayout.LayoutParams(dp(320), ViewGroup.LayoutParams.MATCH_PARENT)
+                : new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        if (twoPane) {
+            View div = new View(this);
+            div.setBackgroundColor(Ui.LINE);
+            body.addView(div, new LinearLayout.LayoutParams(Math.max(1, dp(1)), ViewGroup.LayoutParams.MATCH_PARENT));
+        }
+
+        // opzioni della categoria scelta, larghe al massimo 720dp e centrate
+        scroll = new ScrollView(this);
         scroll.setBackgroundColor(Ui.BG);
         scroll.setFillViewport(true);
         scroll.setClipToPadding(false);
         FrameLayout frame = new FrameLayout(this);
         final int maxW = dp(720);
-        content = new LinearLayout(this) {
+        pageHost = new LinearLayout(this) {
             @Override
             protected void onMeasure(int w, int h) {
                 if (MeasureSpec.getSize(w) > maxW) w = MeasureSpec.makeMeasureSpec(maxW, MeasureSpec.EXACTLY);
                 super.onMeasure(w, h);
             }
         };
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(16), dp(8), dp(16), dp(32));
-        frame.addView(content, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+        pageHost.setOrientation(LinearLayout.VERTICAL);
+        frame.addView(pageHost, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER_HORIZONTAL));
         scroll.addView(frame, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        root.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        detailPane = scroll;
+        body.addView(scroll, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
 
-        buildSections();
+        buildPages();
 
         if (Build.VERSION.SDK_INT >= 30) {
             root.setOnApplyWindowInsetsListener((v, ins) -> {
@@ -110,7 +192,82 @@ public class SettingsActivity extends Activity {
                 return WindowInsets.CONSUMED;
             });
         }
+        if (Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
         return root;
+    }
+
+    private Bundle savedState;
+    private boolean resumedOnce;
+
+    @Override protected void onResume() {
+        super.onResume();
+        // tornando da Plugin o dall'assistente i valori (plugin installati, modello scaricato) possono essere cambiati
+        if (resumedOnce) rebuild();
+        resumedOnce = true;
+    }
+
+    private void goBack() {
+        if (!twoPane && !showingList) { showingList = true; showCurrent(); return; }
+        finish();
+    }
+
+    /** Costruisce tutte le pagine (una per categoria) e mostra quella scelta. */
+    private void buildPages() {
+        pages.clear();
+        content = null;
+        buildSections();
+        buildNav();
+        showCurrent();
+    }
+
+    private void buildNav() {
+        nav.removeAllViews();
+        for (String[] cat : CATEGORIES) {
+            if (!pages.containsKey(cat[0])) continue;
+            boolean sel = twoPane && cat[0].equals(current);
+            LinearLayout row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(16), dp(12), dp(12), dp(12));
+            row.setBackground(sel ? Ui.round(Ui.ACCENT_SOFT, dp(12)) : Ui.ripple(null, Ui.round(0xFFFFFFFF, dp(12))));
+            View ic = new View(this);
+            ic.setBackground(Sheet.icon(cat[1], sel ? Ui.ACCENT : Ui.MUTED));
+            row.addView(ic, new LinearLayout.LayoutParams(dp(20), dp(20)));
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            col.setPadding(dp(16), 0, 0, 0);
+            TextView t = Ui.text(this, cat[0], 16, sel ? Ui.ACCENT : Ui.INK);
+            t.setTypeface(Ui.MEDIUM);
+            col.addView(t);
+            if (!twoPane) col.addView(Ui.text(this, cat[2], 14, Ui.MUTED));
+            row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            if (!twoPane) {
+                View ch = new View(this);
+                ch.setBackground(Sheet.icon("chevron_right", Ui.MUTED));
+                row.addView(ch, new LinearLayout.LayoutParams(dp(18), dp(18)));
+            }
+            row.setContentDescription(cat[0]);
+            row.setOnClickListener(v -> { current = cat[0]; showingList = false; scroll.scrollTo(0, 0); buildNav(); showCurrent(); });
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.bottomMargin = dp(4);
+            nav.addView(row, lp);
+        }
+    }
+
+    private void showCurrent() {
+        if (!pages.containsKey(current)) current = pages.keySet().iterator().next();
+        pageHost.removeAllViews();
+        pageHost.addView(pages.get(current), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (twoPane) {
+            listPane.setVisibility(View.VISIBLE);
+            detailPane.setVisibility(View.VISIBLE);
+            title.setText("Impostazioni");
+        } else {
+            listPane.setVisibility(showingList ? View.VISIBLE : View.GONE);
+            detailPane.setVisibility(showingList ? View.GONE : View.VISIBLE);
+            title.setText(showingList ? "Impostazioni" : current);
+        }
     }
 
     private void buildSections() {
@@ -238,6 +395,14 @@ public class SettingsActivity extends Activity {
 
         buildCloudSections();
 
+        section("Plugin");
+        int nPlug = Plugins.installed(c).size();
+        Row plug = new Row("Gestisci i plugin", "Tavolozze, blocchi e basi per le mappe, strumenti di studio dalla raccolta su GitHub");
+        plug.setValue(nPlug == 0 ? "Nessuno" : nPlug == 1 ? "1 installato" : nPlug + " installati");
+        plug.setChevron();
+        plug.setOnClickListener(v -> startActivity(new android.content.Intent(this, PluginsActivity.class)));
+        addRow(plug);
+
         section("Informazioni");
         Row version = new Row("Versione", null);
         version.setValue(versionName());
@@ -273,8 +438,9 @@ public class SettingsActivity extends Activity {
 
     private void rebuild() {
         if (isDestroyed()) return;
-        content.removeAllViews();
-        buildSections();
+        int y = scroll.getScrollY();
+        buildPages();
+        scroll.post(() -> scroll.scrollTo(0, y));
     }
 
     @Override
@@ -435,6 +601,15 @@ public class SettingsActivity extends Activity {
     }
 
     private void section(String label) {
+        String cat = SECTION_CATEGORY.get(label);
+        if (cat == null) cat = "Informazioni";
+        content = pages.get(cat);
+        if (content == null) {
+            content = new LinearLayout(this);
+            content.setOrientation(LinearLayout.VERTICAL);
+            content.setPadding(dp(16), dp(8), dp(16), dp(32));
+            pages.put(cat, content);
+        }
         TextView t = Ui.text(this, label, 14, Ui.MUTED);
         t.setTypeface(Ui.MEDIUM);
         t.setPadding(dp(16), 0, dp(16), 0);

@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.4
+
+#### Modifiche
+- **Impostazioni in ordine:** a sinistra le categorie (Aspetto, Penna e scrittura, Pagine e audio, Assistente AI, Backup, Plugin, Informazioni), a destra le opzioni di quella scelta, raggruppate in riquadri, con la versione in fondo all'elenco. Sugli schermi stretti si vede prima l'elenco e poi la categoria; indietro torna all'elenco.
+- **Plugin dalle impostazioni:** nuova categoria Plugin con il numero di plugin installati e il collegamento alla raccolta.
+
 ## 1.3
 
 #### Modifiche
