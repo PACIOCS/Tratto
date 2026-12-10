@@ -71,7 +71,7 @@ final class OnDevice {
     static final Model[] MODELS = {
             new Model("gemma4-e2b", "Gemma 4 E2B", "2,6 GB · legge anche le pagine scritte a mano · consigliato",
                     "litert-community/gemma-4-E2B-it-litert-lm", "gemma-4-E2B-it.litertlm", 2588147712L,
-                    "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c", true, 8192),
+                    "181938105e0eefd105961417e8da75903eacda102c4fce9ce90f50b97139a63c", true, 6144),
             new Model("qwen3-0.6b", "Qwen3 0.6B", "0,6 GB · solo testo · più leggero e veloce",
                     "litert-community/Qwen3-0.6B", "Qwen3-0.6B.litertlm", 613722264L,
                     "c5f39b4191926786c3e6668b62af4d6eb15248dfc7a5348252a9b406f33f2108", false, 4096),
@@ -402,7 +402,7 @@ final class OnDevice {
     private static ScheduledFuture<?> idleRelease;
 
     /** Il modello resta in memoria per le domande successive e si libera dopo un po' di inattività. */
-    private static synchronized void scheduleRelease() {
+    static synchronized void scheduleRelease() {
         if (idleRelease != null) idleRelease.cancel(false);
         idleRelease = idle.schedule(LocalLlm::release, 3, TimeUnit.MINUTES);
     }
@@ -412,12 +412,46 @@ final class OnDevice {
         final List<String[]> history = new ArrayList<>();
         String prompt = "";
         final List<byte[]> images = new ArrayList<>();
+        boolean json;
+    }
+
+    /** Pagine rimpicciolite per il modello sul tablet (legge a 768 px): meno lavoro, risposta più rapida. */
+    private static List<byte[]> small(List<byte[]> in, int max) {
+        ArrayList<byte[]> out = new ArrayList<>();
+        for (byte[] b : in) {
+            if (out.size() >= max) break;
+            try {
+                Bitmap bm = BitmapFactory.decodeByteArray(b, 0, b.length);
+                if (bm == null) continue;
+                float s = Math.min(1f, 768f / Math.max(bm.getWidth(), bm.getHeight()));
+                if (s < 1f) bm = Bitmap.createScaledBitmap(bm, Math.round(bm.getWidth() * s), Math.round(bm.getHeight() * s), true);
+                java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream();
+                bm.compress(Bitmap.CompressFormat.JPEG, 85, bos);
+                out.add(bos.toByteArray());
+            } catch (Throwable ignored) { }
+        }
+        return out;
+    }
+
+    /** Carica in anticipo il modello scaricato (da chiamare all'apertura delle schermate con l'IA). */
+    static void warmup(Context c) {
+        if (mode(c) == CLOUD_ONLY || nanoReady()) return;
+        Model m = localModel(c);
+        if (m == null) return;
+        Context app = c.getApplicationContext();
+        new Thread(() -> {
+            File cache = new File(app.getCacheDir(), "litertlm");
+            cache.mkdirs();
+            LocalLlm.warmup(fileOf(app, m).getAbsolutePath(), cache.getAbsolutePath(), m.vision, m.maxTokens);
+            scheduleRelease();
+        }, "llm-warmup").start();
     }
 
     /** La richiesta di Gemini in forma semplice: storia testuale, ultima domanda, immagini (da tutti i turni). */
     private static Flat flatten(Gemini.Request r) {
         Flat f = new Flat();
         f.system = r.system;
+        f.json = r.schema != null;
         for (int i = 0; i < r.turns.size(); i++) {
             Gemini.Turn t = r.turns.get(i);
             StringBuilder sb = new StringBuilder();
@@ -448,8 +482,12 @@ final class OnDevice {
         if (!m.vision && !f.images.isEmpty())
             prompt += "\n\n(Le pagine della nota non sono leggibili da questo modello: rispondi con quello che sai e dillo se servono gli appunti.)";
         try {
+            boolean cloud = mode(c) != DEVICE_ONLY && Gemini.configured(c);
+            // con Gemini come riserva si aspetta meno; da soli si lascia al tablet più tempo
+            long first = cloud ? 45_000 : 120_000, total = cloud ? 150_000 : 400_000;
             return LocalLlm.generate(fileOf(c, m).getAbsolutePath(), cache.getAbsolutePath(), m.vision, m.maxTokens,
-                    f.system, f.history, prompt, f.images, cancel, l == null ? null : l::onText);
+                    f.system, f.history, prompt, small(f.images, 4), cancel, l == null ? null : l::onText,
+                    first, total, f.json ? 2048 : 1536);
         } catch (IOException e) {
             throw e;
         } catch (Throwable t) {

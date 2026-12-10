@@ -60,6 +60,7 @@ public class DiagramActivity extends Activity implements DiagramView.Host {
         Ui.init(this);
         super.onCreate(b);
         OnDevice.refresh(this);
+        OnDevice.warmup(this);
         Intent in = getIntent();
         dir = new File(in.getStringExtra("dir"));
         noteId = in.getStringExtra("noteId");

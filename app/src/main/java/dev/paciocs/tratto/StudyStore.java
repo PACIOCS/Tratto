@@ -108,6 +108,8 @@ public final class StudyStore {
                 m.data = j.has("data") ? j.optString("data") : null;
                 m.time = j.optLong("time");
                 m.error = j.optBoolean("error", false);
+                // risposta rimasta a metà (assistente chiuso mentre rispondeva): si segna come interrotta
+                if ("model".equals(m.role) && m.text.isEmpty() && m.data == null && !m.error) { m.text = "(interrotto)"; m.error = true; }
                 c.messages.add(m);
             }
             return c;

@@ -101,15 +101,28 @@ public final class Sheet {
         sv.setBackground(Ui.outline(Ui.SURFACE, Ui.LINE, Math.max(1, dp(1)), dp(16)));
         sv.setClipToOutline(true);
         sv.setVerticalScrollBarEnabled(false);
-        pw = new PopupWindow(sv, dp(width), ViewGroup.LayoutParams.WRAP_CONTENT, true);
+        // misura vera del menu: si apre sotto l'ancora se c'è posto, altrimenti sopra (le barre in fondo allo
+        // schermo, come la dock delle mappe), e se non ci sta del tutto scorre invece di schiacciarsi
+        View decor = a.getWindow().getDecorView();
+        int w = Math.min(dp(width), decor.getWidth() - dp(16));
+        sv.measure(View.MeasureSpec.makeMeasureSpec(w, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        int[] loc = new int[2];
+        anchor.getLocationInWindow(loc);
+        int gap = dp(8), margin = dp(16);
+        int below = decor.getHeight() - (loc[1] + anchor.getHeight()) - gap - margin;
+        int above = loc[1] - gap - margin;
+        boolean down = sv.getMeasuredHeight() <= below || below >= above;
+        int h = Math.min(sv.getMeasuredHeight(), Math.max(dp(120), down ? below : above));
+        pw = new PopupWindow(sv, w, h, true);
         pw.setOutsideTouchable(true);
         pw.setElevation(dp(8));
         pw.setBackgroundDrawable(new ColorDrawable(0));
         // allineato al bordo dell'ancora più vicino al centro dello schermo
-        int[] loc = new int[2];
-        anchor.getLocationInWindow(loc);
-        boolean right = loc[0] + anchor.getWidth() / 2 > a.getWindow().getDecorView().getWidth() / 2;
-        pw.showAsDropDown(anchor, 0, dp(8), right ? Gravity.END : Gravity.START);
+        boolean right = loc[0] + anchor.getWidth() / 2 > decor.getWidth() / 2;
+        int x = right ? loc[0] + anchor.getWidth() - w : loc[0];
+        x = Math.max(dp(8), Math.min(decor.getWidth() - w - dp(8), x));
+        int y = down ? loc[1] + anchor.getHeight() + gap : loc[1] - gap - h;
+        pw.showAtLocation(decor, Gravity.TOP | Gravity.START, x, y);
         return pw;
     }
 

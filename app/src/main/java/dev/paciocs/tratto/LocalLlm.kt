@@ -9,6 +9,7 @@ import com.google.ai.edge.litertlm.EngineConfig
 import com.google.ai.edge.litertlm.Message
 import com.google.ai.edge.litertlm.MessageCallback
 import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
@@ -53,7 +54,7 @@ object LocalLlm {
                 val e = Engine(EngineConfig(
                     modelPath = path,
                     backend = if (gpu) Backend.GPU() else Backend.CPU(),
-                    visionBackend = if (vision) Backend.CPU() else null,
+                    visionBackend = if (vision) (if (gpu) Backend.GPU() else Backend.CPU()) else null,
                     maxNumTokens = maxTokens,
                     maxNumImages = if (vision) 4 else null,
                     cacheDir = cacheDir,
@@ -77,6 +78,13 @@ object LocalLlm {
      * Una risposta. history = turni precedenti come coppie {ruolo "user"/"model", testo}; images = JPEG/PNG.
      * listener riceve il testo accumulato; se cancel diventa vero si ferma e restituisce ciò che c'è.
      */
+    /** Carica il modello in anticipo, così la prima risposta non aspetta il caricamento. */
+    @JvmStatic
+    @Synchronized
+    fun warmup(path: String, cacheDir: String, vision: Boolean, maxTokens: Int) {
+        try { engineFor(path, cacheDir, vision, maxTokens) } catch (_: Throwable) { }
+    }
+
     @JvmStatic
     @Synchronized
     @Throws(java.io.IOException::class)
@@ -84,16 +92,21 @@ object LocalLlm {
         path: String, cacheDir: String, vision: Boolean, maxTokens: Int,
         system: String?, history: List<Array<String>>, prompt: String, images: List<ByteArray>,
         cancel: AtomicBoolean?, listener: TextListener?,
+        firstTokenTimeoutMs: Long, totalTimeoutMs: Long, maxOutput: Int,
     ): String {
         busy = true
         try {
             val useVision = vision && images.isNotEmpty()
-            val e = engineFor(path, cacheDir, useVision, maxTokens)
+            // un modello che legge le immagini si carica sempre con la visione: niente ricarichi tra una domanda e l'altra
+            val e = engineFor(path, cacheDir, vision, maxTokens)
             val initial = history.map { if (it[0] == "model") Message.model(it[1]) else Message.user(it[1]) }
             val cfg = ConversationConfig(
                 systemInstruction = system?.let { Contents.of(it) },
                 initialMessages = initial,
                 samplerConfig = SamplerConfig(40, 0.95, 0.6, 0),
+                maxOutputToken = maxOutput,
+                // niente «ragionamento» prima della risposta: su un tablet lo renderebbe lentissimo
+                thinkingConfig = ThinkingConfig(false),
             )
             e.createConversation(cfg).use { conv ->
                 val parts = ArrayList<Content>()
@@ -102,9 +115,13 @@ object LocalLlm {
                 val sb = StringBuilder()
                 val done = CountDownLatch(1)
                 var err: Throwable? = null
+                val started = System.currentTimeMillis()
+                var firstAt = 0L
+                var timedOut = false
                 conv.sendMessageAsync(Contents.of(parts), object : MessageCallback {
                     override fun onMessage(message: Message) {
                         val t = textOf(message)
+                        if (firstAt == 0L && t.isNotEmpty()) firstAt = System.currentTimeMillis()
                         // alcune versioni mandano il testo accumulato, altre solo il pezzo nuovo
                         if (t.length >= sb.length && t.startsWith(sb)) { sb.setLength(0); sb.append(t) } else sb.append(t)
                         listener?.onText(clean(sb.toString()))
@@ -113,9 +130,20 @@ object LocalLlm {
                     override fun onDone() { done.countDown() }
                     override fun onError(throwable: Throwable) { err = throwable; done.countDown() }
                 })
-                while (!done.await(200, TimeUnit.MILLISECONDS)) {
+                while (!try { done.await(200, TimeUnit.MILLISECONDS) } catch (_: InterruptedException) {
+                        // thread interrotto: si ferma il modello e si aspetta che chiuda, prima di liberare la conversazione
+                        try { conv.cancelProcess() } catch (_: Throwable) { }
+                        cancel?.set(true)
+                        false
+                    }) {
+                    val now = System.currentTimeMillis()
+                    // troppo lento: ci si ferma e (se c'è) risponde Gemini online
+                    val slow = (firstAt == 0L && now - started > firstTokenTimeoutMs) || now - started > totalTimeoutMs
+                    if (slow && !timedOut) { timedOut = true; try { conv.cancelProcess() } catch (_: Throwable) { } }
                     if (cancel?.get() == true) try { conv.cancelProcess() } catch (_: Throwable) { }
                 }
+                if (timedOut && !(cancel?.get() == true)) throw java.io.IOException(
+                    if (firstAt == 0L) "Il modello sul dispositivo ci mette troppo a rispondere" else "Il modello sul dispositivo ci ha messo troppo")
                 val ex = err
                 if (ex != null && !(cancel?.get() == true)) throw java.io.IOException("Il modello sul dispositivo si è fermato: " + (ex.message ?: ""), ex)
                 return clean(sb.toString())

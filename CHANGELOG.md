@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.5
+
+#### Modifiche
+- **Impostazioni in una finestra:** sul tablet si aprono in una finestra al centro, sopra la libreria, con le categorie a sinistra e la X per chiudere in alto a destra; toccando fuori si chiudono. Sui telefoni restano a tutto schermo.
+- **Linee guida per l'IA:** in Impostazioni › Assistente AI puoi scrivere come vuoi che ti risponda (classe, stile, esigenze DSA, lunghezza delle risposte…). Valgono per chat, mappe, flashcard e quiz, sia con l'IA del tablet sia con Gemini online.
+- **Note per cartelle nell'assistente:** «Scegli un'altra nota» mostra le cartelle come nella libreria, con le sottocartelle e il numero di note; dentro, le note più recenti per prime.
+- **Gemma più rapida:** il modello sul tablet non «ragiona» più prima di rispondere, legge le pagine a una risoluzione adatta, si carica già all'apertura dell'assistente e delle mappe e ha un limite alla lunghezza della risposta. Se ci mette troppo si ferma e, se hai la chiave, risponde Gemini online.
+
+#### Correzioni
+- **Menu delle mappe:** i menu della dock in basso (Disponi, Stile, forme e colori dei blocchi) si aprivano schiacciati contro il bordo dello schermo; ora si aprono sopra la dock, alla loro misura, e scorrono se non ci stanno. Vale per tutti i menu dell'app.
+- **Chiudere l'assistente mentre risponde:** la risposta si ferma davvero, quello che era già arrivato resta nella chat e l'assistente si riapre senza problemi.
+
 ## 1.4
 
 #### Modifiche

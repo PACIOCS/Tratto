@@ -70,6 +70,7 @@ public class StudyActivity extends Activity {
         Ui.init(this);
         super.onCreate(b);
         OnDevice.refresh(this);
+        OnDevice.warmup(this);
         store = new NoteStore(this);
         study = new StudyStore(this);
         wide = getResources().getConfiguration().screenWidthDp >= 840;
@@ -102,8 +103,20 @@ public class StudyActivity extends Activity {
     @Override protected void onDestroy() {
         super.onDestroy();
         cancel.set(true);
-        io.shutdownNow();
+        // chiuso mentre rispondeva: si tiene quello che era arrivato e la chat resta in ordine
+        if (busy && chat != null) {
+            for (StudyStore.Message m : chat.messages)
+                if ("model".equals(m.role) && m.text.isEmpty() && m.data == null && !m.error) {
+                    m.text = lastStream.isEmpty() ? "(interrotto)" : lastStream + "\n\n(interrotto)";
+                    if (lastStream.isEmpty()) m.error = true;
+                }
+            try { study.save(chat); } catch (Throwable ignored) { }
+        }
+        // niente interruzione brusca del thread: la richiesta si ferma da sola col flag cancel
+        io.shutdown();
     }
+
+    private volatile String lastStream = "";
 
     private int dp(float v) { return Ui.dp(this, v); }
 
@@ -500,6 +513,7 @@ public class StudyActivity extends Activity {
             setBusy(true);
             renderMessages();
             cancel.set(false);
+            lastStream = "";
             io.execute(() -> {
                 try {
                     NoteContext.Pages pages = contextPages();
@@ -524,6 +538,7 @@ public class StudyActivity extends Activity {
                         long now = System.currentTimeMillis();
                         if (now - last[0] < 80) return;
                         last[0] = now;
+                        lastStream = soFar;
                         main.post(() -> showStreaming(soFar));
                     });
                     main.post(() -> {
@@ -773,29 +788,122 @@ public class StudyActivity extends Activity {
     private void pickNote() {
         io.execute(() -> {
             ArrayList<Note> all = store.listNotes();
+            ArrayList<NoteStore.Subject> subs = store.loadSubjects();
             main.post(() -> {
                 if (all.isEmpty()) { Ui.toast(this, "Non ci sono note"); return; }
-                String[] names = new String[all.size()];
-                for (int i = 0; i < names.length; i++) names[i] = all.get(i).title;
-                new AlertDialog.Builder(this).setTitle("Scegli la nota").setItems(names, (d, w) -> {
-                    StudyStore.Chat target = chat;
-                    if (!chat.messages.isEmpty() && !all.get(w).id.equals(chat.noteId)) {
-                        // un'altra nota: nuova chat, lo storico della precedente resta
-                        target = study.newChat();
-                        chat = target;
-                        ctxPages = null;
-                        renderMessages();
-                    }
-                    target.noteId = all.get(w).id;
-                    target.scope = "note";
-                    target.pageFrom = 0;
-                    target.pageTo = Integer.MAX_VALUE / 2;
-                    ctxPages = null;
-                    StudyStore.Chat t2 = target;
-                    loadNoteFor(target, () -> { if (note != null) t2.pageTo = note.pages.size() - 1; updateHeader(); renderMessages(); });
-                }).show();
+                showNotePicker(all, subs, "");
             });
         });
+    }
+
+    /** Scelta della nota cartella per cartella, come nella libreria: sottocartelle in cima, poi le note più recenti. */
+    private void showNotePicker(ArrayList<Note> all, ArrayList<NoteStore.Subject> subs, String folder) {
+        java.util.HashSet<String> known = new java.util.HashSet<>();
+        for (NoteStore.Subject x : subs) known.add(x.id);
+        NoteStore.Subject cur = null;
+        for (NoteStore.Subject x : subs) if (x.id.equals(folder)) cur = x;
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(8), dp(4), dp(8), dp(8));
+        AlertDialog[] dlg = new AlertDialog[1];
+        if (cur != null) {
+            NoteStore.Subject parent = null;
+            for (NoteStore.Subject x : subs) if (x.id.equals(cur.parent)) parent = x;
+            String up = parent == null ? "Tutte le cartelle" : parent.name;
+            String upId = parent == null ? "" : parent.id;
+            box.addView(pickerRow("chevron_left", Ui.ACCENT, up, null, () -> { dlg[0].dismiss(); showNotePicker(all, subs, upId); }));
+        }
+        ArrayList<NoteStore.Subject> kids = new ArrayList<>();
+        for (NoteStore.Subject x : subs) {
+            String par = x.parent == null || !known.contains(x.parent) ? "" : x.parent;
+            if (par.equals(folder)) kids.add(x);
+        }
+        kids.sort((p1, p2) -> p1.order != p2.order ? Integer.compare(p1.order, p2.order) : p1.name.compareToIgnoreCase(p2.name));
+        for (NoteStore.Subject k : kids) {
+            int n = countNotes(all, subs, k.id);
+            box.addView(pickerRow("folder", k.color != 0 ? k.color : Ui.MUTED, k.name, n == 1 ? "1 nota" : n + " note",
+                    () -> { dlg[0].dismiss(); showNotePicker(all, subs, k.id); }));
+        }
+        ArrayList<Note> here = new ArrayList<>();
+        for (Note n : all) {
+            String sub = n.subject == null || !known.contains(n.subject) ? "" : n.subject;
+            if (sub.equals(folder)) here.add(n);
+        }
+        here.sort((a1, a2) -> Long.compare(a2.modified, a1.modified));
+        if (!here.isEmpty() && (!kids.isEmpty() || cur == null)) {
+            TextView h = Ui.text(this, cur == null ? "Senza cartella" : "Note", 12, Ui.MUTED);
+            h.setTypeface(Ui.MEDIUM);
+            h.setPadding(dp(12), dp(12), dp(12), dp(4));
+            box.addView(h);
+        }
+        java.text.SimpleDateFormat df = new java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.ITALIAN);
+        for (Note n : here) {
+            boolean sel = n.id.equals(chat.noteId);
+            box.addView(pickerRow(n.whiteboard ? "board" : "pen", sel ? Ui.ACCENT : Ui.MUTED,
+                    (n.title == null || n.title.isEmpty() ? "Senza titolo" : n.title) + (sel ? " · in uso" : ""),
+                    df.format(new java.util.Date(n.modified)), () -> { dlg[0].dismiss(); useNote(n); }));
+        }
+        if (kids.isEmpty() && here.isEmpty()) {
+            TextView e = Ui.text(this, "Questa cartella è vuota", 14, Ui.MUTED);
+            e.setPadding(dp(12), dp(12), dp(12), dp(12));
+            box.addView(e);
+        }
+        android.widget.ScrollView sv = new android.widget.ScrollView(this);
+        sv.addView(box);
+        dlg[0] = new AlertDialog.Builder(this).setTitle(cur == null ? "Scegli la nota" : cur.name).setView(sv)
+                .setNegativeButton("Annulla", null).create();
+        dlg[0].show();
+    }
+
+    private int countNotes(ArrayList<Note> all, ArrayList<NoteStore.Subject> subs, String folder) {
+        int n = 0;
+        for (Note x : all) if (folder.equals(x.subject)) n++;
+        for (NoteStore.Subject s : subs) if (folder.equals(s.parent) && !s.id.equals(folder)) n += countNotes(all, subs, s.id);
+        return n;
+    }
+
+    private View pickerRow(String icon, int iconColor, String title, String sub, Runnable r) {
+        LinearLayout row = new LinearLayout(this);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(12), dp(10), dp(12), dp(10));
+        row.setBackground(Ui.ripple(null, Ui.round(0xFFFFFFFF, dp(12))));
+        View ic = new View(this);
+        ic.setBackground(Sheet.icon(icon, iconColor));
+        row.addView(ic, new LinearLayout.LayoutParams(dp(20), dp(20)));
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), 0, 0, 0);
+        TextView t = Ui.text(this, title, 16, Ui.INK);
+        t.setSingleLine(true);
+        t.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        col.addView(t);
+        if (sub != null) col.addView(Ui.text(this, sub, 14, Ui.MUTED));
+        row.addView(col, new LinearLayout.LayoutParams(0, -2, 1f));
+        if ("folder".equals(icon)) {
+            View ch = new View(this);
+            ch.setBackground(Sheet.icon("chevron_right", Ui.MUTED));
+            row.addView(ch, new LinearLayout.LayoutParams(dp(18), dp(18)));
+        }
+        row.setOnClickListener(v -> r.run());
+        return row;
+    }
+
+    private void useNote(Note picked) {
+        StudyStore.Chat target = chat;
+        if (!chat.messages.isEmpty() && !picked.id.equals(chat.noteId)) {
+            // un'altra nota: nuova chat, lo storico della precedente resta
+            target = study.newChat();
+            chat = target;
+            ctxPages = null;
+            renderMessages();
+        }
+        target.noteId = picked.id;
+        target.scope = "note";
+        target.pageFrom = 0;
+        target.pageTo = Integer.MAX_VALUE / 2;
+        ctxPages = null;
+        StudyStore.Chat t2 = target;
+        loadNoteFor(target, () -> { if (note != null) t2.pageTo = note.pages.size() - 1; updateHeader(); renderMessages(); });
     }
 
     // ================================================================ chiave API

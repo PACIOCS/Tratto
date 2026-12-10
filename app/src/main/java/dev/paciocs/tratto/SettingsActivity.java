@@ -46,6 +46,8 @@ public class SettingsActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         Ui.init(this);
+        // finestra sopra la libreria (tema trasparente), con i colori del tema scelto
+        setTheme(Ui.dark ? R.style.Tratto_Dark_Panel : R.style.Tratto_Light_Panel);
         super.onCreate(savedInstanceState);
         savedState = savedInstanceState;
         setContentView(buildUi());
@@ -114,6 +116,7 @@ public class SettingsActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.BAR);
+        boolean floating = twoPane;
 
         // barra superiore
         LinearLayout bar = new LinearLayout(this);
@@ -131,6 +134,13 @@ public class SettingsActivity extends Activity {
         LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         tlp.leftMargin = dp(8);
         bar.addView(title, tlp);
+        // chiudi, in alto a destra come nelle finestre
+        IconButton close = new IconButton(this, "close");
+        close.setContentDescription("Chiudi le impostazioni");
+        close.setOnClickListener(v -> finish());
+        bar.addView(close, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        if (floating) back.setVisibility(View.GONE);
+        backButton = back;
         root.addView(bar, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
         root.addView(hairline(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 1));
 
@@ -183,22 +193,40 @@ public class SettingsActivity extends Activity {
 
         buildPages();
 
-        if (Build.VERSION.SDK_INT >= 30) {
-            root.setOnApplyWindowInsetsListener((v, ins) -> {
-                android.graphics.Insets b = ins.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
-                v.setPadding(b.left, b.top, b.right, 0);
-                bottomInset = b.bottom;
-                scroll.setPadding(0, 0, 0, bottomInset);
-                return WindowInsets.CONSUMED;
-            });
-        }
-        if (Build.VERSION.SDK_INT >= 33)
+        if (Build.VERSION.SDK_INT >= 33 && !backRegistered) {
+            backRegistered = true;
             getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::goBack);
-        return root;
+        }
+
+        // sullo schermo intero oscurato: la finestra al centro (sui telefoni occupa tutto)
+        FrameLayout outer = new FrameLayout(this);
+        outer.setBackgroundColor(floating ? 0x99000000 : Ui.BAR);
+        outer.setOnClickListener(v -> { if (floating) finish(); });
+        root.setClickable(true);
+        if (floating) {
+            root.setBackground(Ui.round(Ui.BAR, dp(24)));
+            root.setClipToOutline(true);
+            root.setElevation(dp(24));
+            android.util.DisplayMetrics dm = getResources().getDisplayMetrics();
+            int w = Math.min(dm.widthPixels - dp(96), dp(1100)), h = Math.min(dm.heightPixels - dp(96), dp(820));
+            outer.addView(root, new FrameLayout.LayoutParams(w, h, Gravity.CENTER));
+        } else {
+            outer.addView(root, new FrameLayout.LayoutParams(-1, -1));
+        }
+        outer.setOnApplyWindowInsetsListener((v, ins) -> {
+            android.graphics.Insets b = ins.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            v.setPadding(b.left, b.top, b.right, floating ? b.bottom : 0);
+            bottomInset = floating ? 0 : b.bottom;
+            scroll.setPadding(0, 0, 0, bottomInset);
+            return WindowInsets.CONSUMED;
+        });
+        return outer;
     }
 
     private Bundle savedState;
+    private View backButton;
+    private boolean backRegistered;
     private boolean resumedOnce;
 
     @Override protected void onResume() {
@@ -267,6 +295,7 @@ public class SettingsActivity extends Activity {
             listPane.setVisibility(showingList ? View.VISIBLE : View.GONE);
             detailPane.setVisibility(showingList ? View.GONE : View.VISIBLE);
             title.setText(showingList ? "Impostazioni" : current);
+            backButton.setVisibility(showingList ? View.GONE : View.VISIBLE);
         }
     }
 
@@ -509,6 +538,14 @@ public class SettingsActivity extends Activity {
         local.setOnClickListener(v -> OnDevice.chooseModel(this, this::rebuild));
         addRow(local);
 
+        String gl = Gemini.guidelines(c);
+        Row guide = new Row("Linee guida per l'IA", gl.isEmpty()
+                ? "Come vuoi che ti risponda: livello di scuola, stile, lingua, esigenze DSA…" : gl);
+        if (gl.isEmpty()) guide.setValue("Nessuna");
+        guide.setChevron();
+        guide.setOnClickListener(v -> editGuidelines());
+        addRow(guide);
+
         section("Gemini online (seconda opzione)");
         Row key = new Row("Chiave API", "Gratuita da Google AI Studio, con il tuo account Google");
         key.setValue(Gemini.configured(c) ? "Impostata" : "Non impostata");
@@ -598,6 +635,31 @@ public class SettingsActivity extends Activity {
                 })
                 .setNegativeButton("Annulla", null)
                 .show();
+    }
+
+    /** Linee guida che l'IA segue sempre (sul tablet e online). */
+    private void editGuidelines() {
+        LinearLayout box = new LinearLayout(this);
+        box.setOrientation(LinearLayout.VERTICAL);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        TextView hint = Ui.text(this, "Valgono per chat, mappe, flashcard e quiz, con qualsiasi IA.", 14, Ui.MUTED);
+        hint.setPadding(0, 0, 0, dp(8));
+        box.addView(hint);
+        android.widget.EditText e = new android.widget.EditText(this);
+        e.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | android.text.InputType.TYPE_TEXT_FLAG_CAP_SENTENCES);
+        e.setMinLines(4);
+        e.setMaxLines(10);
+        e.setGravity(Gravity.TOP | Gravity.START);
+        e.setHint("Es.: Sono in terza media. Spiegami le cose in modo semplice, con esempi. Ho la dislessia: frasi brevi, "
+                + "parole chiave in grassetto. Nelle mappe al massimo 4 parole per blocco.");
+        e.setText(Gemini.guidelines(this));
+        e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(1500)});
+        box.addView(e, new LinearLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this).setTitle("Linee guida per l'IA").setView(box)
+                .setPositiveButton("Salva", (d, w) -> { Gemini.setGuidelines(this, e.getText().toString()); rebuild(); })
+                .setNeutralButton("Cancella", (d, w) -> { Gemini.setGuidelines(this, ""); rebuild(); })
+                .setNegativeButton("Annulla", null).show();
     }
 
     private void section(String label) {

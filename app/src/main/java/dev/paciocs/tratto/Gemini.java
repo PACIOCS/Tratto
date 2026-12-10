@@ -351,7 +351,21 @@ public final class Gemini {
         }
     }
 
+    /** Linee guida scritte dall'utente nelle impostazioni: valgono per ogni risposta, su qualsiasi IA. */
+    public static String guidelines(Context c) { return Settings.prefs(c).getString("ai_guidelines", ""); }
+    public static void setGuidelines(Context c, String s) { Settings.prefs(c).edit().putString("ai_guidelines", s.trim()).apply(); }
+
+    private static void guide(Context c, Request req) {
+        String g = guidelines(c);
+        if (g.isEmpty() || req.guided) return;
+        req.guided = true;
+        String add = "Linee guida dell'utente, da seguire in ogni risposta (tranne se chiedono di inventare informazioni o di fare "
+                + "qualcosa di dannoso; in caso di conflitto con il formato richiesto, rispetta il formato):\n" + g;
+        req.system = req.system == null ? add : req.system + "\n\n" + add;
+    }
+
     public static final class Request {
+        boolean guided;
         public String system;
         public final List<Turn> turns = new ArrayList<>();
         /** Se non null la risposta è JSON conforme a questo schema (sottoinsieme OpenAPI). */
@@ -410,6 +424,7 @@ public final class Gemini {
      * Risposta completa (bloccante): prima l'IA sul dispositivo, poi Gemini online (vedi {@link OnDevice}).
      */
     public static String generate(Context c, Request req) throws IOException {
+        guide(c, req);
         return OnDevice.run(c, req, req.schema != null, null, null, () -> cloudGenerate(c, req));
     }
 
@@ -466,6 +481,7 @@ public final class Gemini {
      * Se cancel diventa vero la connessione viene chiusa e si restituisce il testo ricevuto fin lì.
      */
     public static String stream(Context c, Request req, AtomicBoolean cancel, StreamListener listener) throws IOException {
+        guide(c, req);
         return OnDevice.run(c, req, req.schema != null, cancel, listener, () -> cloudStream(c, req, cancel, listener));
     }
 
