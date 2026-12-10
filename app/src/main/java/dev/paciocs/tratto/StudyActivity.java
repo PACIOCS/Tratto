@@ -500,6 +500,8 @@ public class StudyActivity extends Activity {
     /** Messaggio di chat (o strumento a testo). prompt = testo davvero inviato, null = uguale a visible. */
     private void sendChat(String visible, String prompt, String toolTitle) {
         final boolean wantsDoc = prompt == null && StudyTools.asksForDocument(visible);
+        // senza nota si cerca su internet: con un argomento scelto si cerca quello, altrimenti la domanda
+        final String webQuery = chat.hasNote() ? null : (prompt != null && topic != null ? topic : visible);
         ready(() -> {
             StudyStore.Message u = new StudyStore.Message();
             u.role = "user";
@@ -534,6 +536,16 @@ public class StudyActivity extends Activity {
                     java.util.ArrayList<String> asked = new java.util.ArrayList<>();
                     for (StudyStore.Message m : chat.messages) if ("user".equals(m.role) && !m.error) asked.add(m.sent());
                     req.effort = StudyTools.effortFor(asked, pages == null ? 0 : pages.jpegBase64.size());
+                    WebSources.Result web = null;
+                    if (pages == null && webQuery != null && !req.turns.isEmpty()) {
+                        main.post(() -> showStreaming("Cerco su internet…"));
+                        web = WebSources.search(this, webQuery);
+                        // domanda di seguito («e suo figlio?»): si riprova con il tema della chat
+                        if (web == null && chat.title != null && !chat.title.equals(webQuery))
+                            web = WebSources.search(this, chat.title + " " + webQuery);
+                        if (web != null) req.turns.get(req.turns.size() - 1).text(web.forPrompt());
+                    }
+                    final WebSources.Result found = web;
                     final long[] last = {0};
                     String full = Gemini.stream(this, req, cancel, soFar -> {
                         long now = System.currentTimeMillis();
@@ -542,11 +554,12 @@ public class StudyActivity extends Activity {
                         lastStream = soFar;
                         main.post(() -> showStreaming(soFar));
                     });
+                    String withSources = found != null && !full.isEmpty() && !cancel.get() ? full + found.footer() : full;
                     main.post(() -> {
-                        a.text = full.isEmpty() ? (cancel.get() ? "(interrotto)" : "Nessuna risposta") : full;
+                        a.text = withSources.isEmpty() ? (cancel.get() ? "(interrotto)" : "Nessuna risposta") : withSources;
                         finish(a);
                         // «fammi una nota su…»: la dispensa diventa subito una nota in PDF
-                        if (wantsDoc && !full.isEmpty() && !cancel.get()) saveAsNote(full);
+                        if (wantsDoc && !full.isEmpty() && !cancel.get()) saveAsNote(withSources);
                     });
                 } catch (Throwable e) {
                     main.post(() -> fail(a, e));
@@ -690,6 +703,10 @@ public class StudyActivity extends Activity {
                     NoteContext.Pages pages = contextPages();
                     Gemini.Turn t = new Gemini.Turn("user");
                     if (pages != null) NoteContext.addTo(t, note, pages);
+                    if (pages == null && topic != null) {
+                        WebSources.Result web = WebSources.search(this, topic);
+                        if (web != null) t.text(web.forPrompt());
+                    }
                     JSONObject o;
                     if (StudyStore.KIND_MAP.equals(kind) && OnDevice.deviceFirst(this, pages == null ? 0 : pages.jpegBase64.size())) {
                         // sul tablet la mappa si chiede come elenco rientrato (il JSON lungo i modelli piccoli lo sbagliano)

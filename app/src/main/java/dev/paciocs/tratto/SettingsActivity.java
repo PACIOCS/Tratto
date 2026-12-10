@@ -546,6 +546,9 @@ public class SettingsActivity extends Activity {
         guide.setOnClickListener(v -> editGuidelines());
         addRow(guide);
 
+        toggle("Cerca su internet", "Senza nota, l'assistente cerca prima su Wikipedia e risponde in base a quello che trova, "
+                + "con le fonti in fondo. A Wikipedia arriva solo la ricerca.", WebSources.enabled(c), v -> WebSources.setEnabled(c, v));
+
         section("Gemini online (seconda opzione)");
         Row key = new Row("Chiave API", "Gratuita da Google AI Studio, con il tuo account Google");
         key.setValue(Gemini.configured(c) ? "Impostata" : "Non impostata");

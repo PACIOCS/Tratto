@@ -115,6 +115,11 @@ final class DiagramAI {
             NoteContext.addTo(t, n, pg);
             pages = pg.jpegBase64.size();
         }
+        if (p.noteId == null && !p.topic.trim().isEmpty()) {
+            // senza appunti: i fatti si prendono da internet invece che dalla memoria del modello
+            WebSources.Result web = WebSources.search(a, p.topic);
+            if (web != null) t.text(web.forPrompt());
+        }
         StringBuilder q = new StringBuilder();
         q.append("Crea una ").append(KIND_NAMES[p.kind].toLowerCase(java.util.Locale.ITALIAN));
         if (p.noteId != null) q.append(" del materiale della nota");
@@ -163,7 +168,7 @@ final class DiagramAI {
         Gemini.Turn t = new Gemini.Turn("user");
         for (int i = 0; i < withPages.parts.length(); i++) {
             JSONObject part = withPages.parts.optJSONObject(i);
-            if (part != null && part.has("inline_data")) t.parts.put(part);
+            if (part != null && (part.has("inline_data") || part.optString("text").startsWith("\n\n[Fonti"))) t.parts.put(part);
         }
         // si toglie la descrizione del formato JSON e si mette quella dell'elenco
         String end = "title è il titolo della mappa (max 5 parole).";

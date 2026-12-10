@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.7
+
+#### Modifiche
+- **L'assistente cerca su internet:** quando non lavori su una nota, prima di rispondere cerca l'argomento su Wikipedia, legge le voci trovate e risponde in base a quelle invece di andare a memoria; in fondo alla risposta trovi le fonti. Vale per le domande, per gli strumenti su un argomento (riassunto, mappa, flashcard, quiz, dispense) e per le mappe create con l'IA. Si spegne in Impostazioni › Assistente AI › Cerca su internet; a Wikipedia arriva solo la ricerca.
+
 ## 1.6
 
 #### Modifiche

@@ -6,7 +6,7 @@
 
 App Android per prendere appunti a mano su tablet con la penna: quaderni, lavagna infinita, testo, forme, audio e PDF.
 
-**Versione attuale: 1.6.** Scarica l'APK dalle [Release](../../releases). Le novità di ogni versione sono in [CHANGELOG.md](CHANGELOG.md).
+**Versione attuale: 1.7.** Scarica l'APK dalle [Release](../../releases). Le novità di ogni versione sono in [CHANGELOG.md](CHANGELOG.md).
 
 Esiste anche una [versione libera](https://github.com/PACIOCS/Tratto-FOSS) senza librerie proprietarie, pensata per F-Droid.
 
