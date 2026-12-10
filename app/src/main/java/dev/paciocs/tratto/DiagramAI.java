@@ -38,8 +38,8 @@ final class DiagramAI {
 
     /** Controlla la chiave e l'avviso su cosa viene inviato, poi esegue. */
     static void ready(Activity a, boolean withNote, Runnable r) {
-        if (!Gemini.configured(a)) { CloudUi.askGeminiKey(a, () -> ready(a, withNote, r)); return; }
-        if (withNote && !Gemini.privacyAccepted(a)) {
+        if (!OnDevice.usable(a)) { OnDevice.askSetup(a, () -> { if (OnDevice.usable(a)) ready(a, withNote, r); }); return; }
+        if (withNote && OnDevice.mayUseCloud(a) && !Gemini.privacyAccepted(a)) {
             new AlertDialog.Builder(a)
                     .setTitle("Cosa viene inviato a Google")
                     .setMessage("Per creare la mappa, Tratto invia all'API Gemini di Google le pagine scelte della nota (come immagini) e le tue richieste.\n\n"

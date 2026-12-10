@@ -62,6 +62,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
 
     private static final int REQ_IMAGE = 11, REQ_SAVE_PDF = 12, REQ_MIC = 13, REQ_DIAGRAM = 15;
     private View diagramAction;
+    /** Nota creata da «Nuova mappa» nella libreria: finita la mappa si torna alla libreria. */
+    private boolean fromNewDiagram, discardNote;
 
     private NoteStore store;
     private Note note;
@@ -157,7 +159,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         refreshHistory();
         Ui.styleWindow(this);
         // «Nuova mappa» dalla libreria: si apre subito l'editor delle mappe
-        if (b == null && getIntent().getBooleanExtra("newDiagram", false)) canvas.post(() -> openDiagram(null, null));
+        fromNewDiagram = getIntent().getBooleanExtra("newDiagram", false);
+        if (b == null && fromNewDiagram) canvas.post(() -> openDiagram(null, null));
     }
 
     private int themeAtCreate = -1;
@@ -171,6 +174,14 @@ public class EditorActivity extends Activity implements CanvasView.Host {
 
     @Override protected void onPause() {
         super.onPause();
+        if (discardNote) {
+            // «Nuova mappa» annullata: si toglie la nota vuota creata per lei
+            discardNote = false;
+            final Note n = note;
+            note = null;
+            if (n != null) bg.execute(() -> store.delete(n));
+            return;
+        }
         commitText();
         if (recorder != null) stopRecording();
         if (player != null && player.isPlaying()) player.pause();
@@ -2502,7 +2513,22 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     @Override protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
         if (req == REQ_DIAGRAM) {
-            if (res != RESULT_OK || data == null || data.getStringExtra("file") == null) return;
+            boolean ok = res == RESULT_OK && data != null && data.getStringExtra("file") != null;
+            if (fromNewDiagram) {
+                fromNewDiagram = false;
+                if (!ok) {
+                    // mappa annullata: la nota creata apposta è vuota e non serve
+                    boolean empty = true;
+                    for (Page p : note.pages) if (!p.items.isEmpty()) { empty = false; break; }
+                    if (empty) { discardNote = true; finish(); }
+                    return;
+                }
+                canvas.insertImage(data.getStringExtra("file"), data.getIntExtra("w", 1), data.getIntExtra("h", 1));
+                canvas.clearSelection();
+                finish();
+                return;
+            }
+            if (!ok) return;
             String file = data.getStringExtra("file");
             int w = data.getIntExtra("w", 1), h = data.getIntExtra("h", 1);
             String old = data.getStringExtra("oldFile");

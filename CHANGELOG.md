@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.3
+
+#### Modifiche
+- **IA sul dispositivo, Gemini come seconda opzione:** come sull'iPad con Apple Intelligence, l'assistente prova prima l'IA del tablet, gratis e senza che nulla esca dal dispositivo. Usa Gemini Nano, l'IA integrata in Android, sui dispositivi che ce l'hanno; altrimenti un modello che si scarica una volta da Impostazioni › Assistente AI: Gemma 4 E2B (2,6 GB, legge anche le pagine scritte a mano) o Qwen3 0.6B (0,6 GB, solo testo, più leggero). Dopo il download funziona anche senza rete. Gemini online con la tua chiave interviene solo se l'IA del tablet non ce la fa o se ci sono tante pagine da leggere; in «Dove gira l'IA» puoi scegliere anche «Solo sul dispositivo» o «Solo Gemini online». L'avviso su cosa viene inviato a Google compare solo quando la risposta può arrivare da Gemini online.
+- **Tutto lo schermo:** la barra dei tasti (indietro, home, app recenti) è sempre nascosta; scorrendo dal bordo compare per un attimo. In Impostazioni › Aspetto c'è «Barra di stato» per nascondere anche ora, batteria e notifiche e usare lo schermo intero.
+
+#### Correzioni
+- **Indietro nelle mappe:** il gesto o il tasto indietro chiudeva la mappa senza salvarla e lasciava una nota vuota. Ora la mappa si salva; con «Nuova mappa» si torna alla libreria, e se la annulli la nota vuota viene tolta.
+- **Plugin e mappe sotto la barra di stato:** le due schermate finivano sotto la barra di stato e quella dei tasti; ora stanno al loro posto come le altre.
+
 ## 1.2
 
 #### Modifiche

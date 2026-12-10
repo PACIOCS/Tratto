@@ -406,8 +406,15 @@ public final class Gemini {
         return sb.toString();
     }
 
-    /** Risposta completa (bloccante). Se il modello non è disponibile col piano della chiave ne prova un altro. */
+    /**
+     * Risposta completa (bloccante): prima l'IA sul dispositivo, poi Gemini online (vedi {@link OnDevice}).
+     */
     public static String generate(Context c, Request req) throws IOException {
+        return OnDevice.run(c, req, req.schema != null, null, null, () -> cloudGenerate(c, req));
+    }
+
+    /** Solo Gemini online. Se il modello non è disponibile col piano della chiave ne prova un altro. */
+    static String cloudGenerate(Context c, Request req) throws IOException {
         String key = apiKey(c);
         if (key.isEmpty()) throw new IOException("Manca la chiave API di Gemini (Impostazioni › Assistente AI)");
         Net.HttpError first = null;
@@ -449,13 +456,7 @@ public final class Gemini {
 
     /** Risposta JSON (con schema) già interpretata. */
     public static JSONObject generateJson(Context c, Request req) throws IOException {
-        String s = generate(c, req).trim();
-        if (s.startsWith("```")) s = s.replaceAll("^```(?:json)?\\s*", "").replaceAll("```\\s*$", "");
-        try {
-            return new JSONObject(s);
-        } catch (org.json.JSONException e) {
-            throw new IOException("Gemini ha risposto in un formato inatteso, riprova");
-        }
+        return OnDevice.parseJson(generate(c, req));
     }
 
     public interface StreamListener { void onText(String soFar); }
@@ -465,6 +466,10 @@ public final class Gemini {
      * Se cancel diventa vero la connessione viene chiusa e si restituisce il testo ricevuto fin lì.
      */
     public static String stream(Context c, Request req, AtomicBoolean cancel, StreamListener listener) throws IOException {
+        return OnDevice.run(c, req, req.schema != null, cancel, listener, () -> cloudStream(c, req, cancel, listener));
+    }
+
+    static String cloudStream(Context c, Request req, AtomicBoolean cancel, StreamListener listener) throws IOException {
         String key = apiKey(c);
         if (key.isEmpty()) throw new IOException("Manca la chiave API di Gemini (Impostazioni › Assistente AI)");
         HttpURLConnection con = null;

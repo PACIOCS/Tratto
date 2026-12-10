@@ -69,6 +69,7 @@ public class StudyActivity extends Activity {
     @Override protected void onCreate(Bundle b) {
         Ui.init(this);
         super.onCreate(b);
+        OnDevice.refresh(this);
         store = new NoteStore(this);
         study = new StudyStore(this);
         wide = getResources().getConfiguration().screenWidthDp >= 840;
@@ -311,17 +312,17 @@ public class StudyActivity extends Activity {
         t.setPadding(0, dp(16), 0, dp(8));
         l.addView(t);
         String sub = chat.hasNote()
-                ? "Usa gli strumenti qui sotto o fai una domanda: Gemini legge le pagine scelte, anche la scrittura a mano"
+                ? "Usa gli strumenti qui sotto o fai una domanda: l'assistente legge le pagine scelte, anche la scrittura a mano"
                 : "Fai una domanda, oppure scegli una nota in alto per lavorare sui tuoi appunti";
         TextView s = Ui.text(this, sub, 14, Ui.MUTED);
         s.setGravity(Gravity.CENTER);
         s.setMaxWidth(dp(440));
         l.addView(s);
-        if (!Gemini.configured(this)) {
-            TextView k = Ui.text(this, "Imposta la chiave API di Gemini", 14, Ui.ACCENT);
+        if (!OnDevice.usable(this)) {
+            TextView k = Ui.text(this, "Configura l'assistente", 14, Ui.ACCENT);
             k.setTypeface(Ui.MEDIUM);
             k.setPadding(dp(16), dp(20), dp(16), dp(8));
-            k.setOnClickListener(v -> askKey(null));
+            k.setOnClickListener(v -> OnDevice.askSetup(this, this::recreate));
             l.addView(k);
         }
         return l;
@@ -469,8 +470,8 @@ public class StudyActivity extends Activity {
 
     /** Controlla chiave e avviso privacy, poi esegue. */
     private void ready(Runnable r) {
-        if (!Gemini.configured(this)) { askKey(() -> ready(r)); return; }
-        if (chat.hasNote() && !Gemini.privacyAccepted(this)) {
+        if (!OnDevice.usable(this)) { OnDevice.askSetup(this, () -> { if (OnDevice.usable(this)) ready(r); }); return; }
+        if (chat.hasNote() && OnDevice.mayUseCloud(this) && !Gemini.privacyAccepted(this)) {
             new AlertDialog.Builder(this)
                     .setTitle("Cosa viene inviato a Google")
                     .setMessage("Per rispondere, Tratto invia all'API Gemini di Google le pagine scelte della nota (come immagini) e i tuoi messaggi.\n\n"

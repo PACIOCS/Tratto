@@ -67,6 +67,13 @@ public class PluginsActivity extends Activity {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Ui.BG);
+        // niente sotto la barra di stato e quella di navigazione
+        root.setOnApplyWindowInsetsListener((v, ins) -> {
+            android.graphics.Insets s = ins.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.ime() | android.view.WindowInsets.Type.displayCutout());
+            v.setPadding(s.left, s.top, s.right, s.bottom);
+            return android.view.WindowInsets.CONSUMED;
+        });
 
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);

@@ -74,7 +74,11 @@ public final class Ui {
         if (android.os.Build.VERSION.SDK_INT < 30) {
             int flags = a.getWindow().getDecorView().getSystemUiVisibility();
             int light = android.view.View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-            a.getWindow().getDecorView().setSystemUiVisibility(dark ? flags & ~light : flags | light);
+            flags = dark ? flags & ~light : flags | light;
+            flags |= android.view.View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | android.view.View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            if (!Settings.statusBar(a)) flags |= android.view.View.SYSTEM_UI_FLAG_FULLSCREEN;
+            else flags &= ~android.view.View.SYSTEM_UI_FLAG_FULLSCREEN;
+            a.getWindow().getDecorView().setSystemUiVisibility(flags);
             return;
         }
         android.view.WindowInsetsController c = w.getInsetsController();
@@ -82,6 +86,12 @@ public final class Ui {
             int mask = android.view.WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
                     | android.view.WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
             c.setSystemBarsAppearance(dark ? 0 : mask, mask);
+            // la barra dei tasti (indietro, home, app recenti) resta nascosta: compare scorrendo dal bordo e poi sparisce
+            int hidden = android.view.WindowInsets.Type.navigationBars();
+            if (!Settings.statusBar(a)) hidden |= android.view.WindowInsets.Type.statusBars();
+            else c.show(android.view.WindowInsets.Type.statusBars());
+            c.hide(hidden);
+            c.setSystemBarsBehavior(android.view.WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
         }
     }
 

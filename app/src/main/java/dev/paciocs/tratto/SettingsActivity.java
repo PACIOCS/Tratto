@@ -131,6 +131,8 @@ public class SettingsActivity extends Activity {
         });
         toggle("Pagine scure in modalità scura", "Inverte i colori di fogli e inchiostro, mantenendo le tinte",
                 Settings.darkPages(c), v -> Settings.setDarkPages(c, v));
+        toggle("Barra di stato", "Ora, batteria e notifiche in alto. Spenta, l'app usa tutto lo schermo (scorri dal bordo per vederla un attimo)",
+                Settings.statusBar(c), v -> { Settings.setStatusBar(c, v); Ui.styleWindow(this); });
 
         section("Penna e scrittura");
         toggle("Inchiostro immediato", "Il tratto compare subito sotto la punta. Spegnilo solo se sul tuo dispositivo vedi tratti strani mentre scrivi",
@@ -323,7 +325,25 @@ public class SettingsActivity extends Activity {
             addRow(off);
         }
 
-        section("Assistente AI (Gemini)");
+        section("Assistente AI");
+        OnDevice.refresh(c, this::rebuild);
+        choice("Dove gira l'IA", "Come sull'iPad: prima l'IA del tablet, gratis e senza rete; Gemini online solo se serve",
+                OnDevice.MODE_NAMES, () -> OnDevice.mode(c), m -> { OnDevice.setMode(c, m); rebuild(); });
+        Row nanoRow = new Row("Gemini Nano", "L'IA integrata in Android, sui dispositivi che ce l'hanno");
+        nanoRow.setValue(OnDevice.nanoLabel());
+        nanoRow.setOnClickListener(v -> {
+            if (OnDevice.nanoLabel().equals("Da scaricare")) OnDevice.downloadNano(this, this::rebuild);
+            else Ui.toast(this, "Gemini Nano: " + OnDevice.nanoLabel().toLowerCase(java.util.Locale.ITALIAN));
+        });
+        addRow(nanoRow);
+        OnDevice.Model lm = OnDevice.localModel(c);
+        Row local = new Row("Modello sul dispositivo", "Si scarica una volta e funziona senza rete: niente esce dal tablet");
+        local.setValue(lm != null ? lm.name : OnDevice.progress(c) != null ? "In download" : "Nessuno");
+        local.setChevron();
+        local.setOnClickListener(v -> OnDevice.chooseModel(this, this::rebuild));
+        addRow(local);
+
+        section("Gemini online (seconda opzione)");
         Row key = new Row("Chiave API", "Gratuita da Google AI Studio, con il tuo account Google");
         key.setValue(Gemini.configured(c) ? "Impostata" : "Non impostata");
         key.setChevron();
@@ -347,8 +367,8 @@ public class SettingsActivity extends Activity {
                     Ui.toast(this, "Storico eliminato");
                 }));
         addRow(clear);
-        Row priv = new Row("Cosa viene inviato", "Le pagine scelte della nota (come immagini) e i tuoi messaggi vanno all'API Gemini di Google. "
-                + "Con il livello gratuito Google può usarli per migliorare i suoi servizi.");
+        Row priv = new Row("Cosa viene inviato", "Con l'IA sul dispositivo non esce nulla. Solo quando risponde Gemini online, le pagine scelte "
+                + "della nota (come immagini) e i tuoi messaggi vanno all'API Gemini di Google: con il livello gratuito Google può usarli per migliorare i suoi servizi.");
         priv.setClickable(false);
         priv.setForeground(null);
         addRow(priv);

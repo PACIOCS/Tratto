@@ -59,6 +59,7 @@ public class DiagramActivity extends Activity implements DiagramView.Host {
     @Override protected void onCreate(Bundle b) {
         Ui.init(this);
         super.onCreate(b);
+        OnDevice.refresh(this);
         Intent in = getIntent();
         dir = new File(in.getStringExtra("dir"));
         noteId = in.getStringExtra("noteId");
@@ -88,6 +89,10 @@ public class DiagramActivity extends Activity implements DiagramView.Host {
         }
         setContentView(buildUi());
         Ui.styleWindow(this);
+        // da Android 13 (e sempre da Android 16) il gesto e il tasto indietro passano da qui, non da onBackPressed
+        if (android.os.Build.VERSION.SDK_INT >= 33)
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::finishSaving);
         view.fit();
         refresh();
         if (b == null && isNew) {
@@ -117,6 +122,13 @@ public class DiagramActivity extends Activity implements DiagramView.Host {
     private View buildUi() {
         stage = new FrameLayout(this);
         stage.setBackgroundColor(Ui.BG);
+        // barre e strumenti fuori dalla barra di stato e da quella di navigazione
+        stage.setOnApplyWindowInsetsListener((v, ins) -> {
+            android.graphics.Insets s = ins.getInsets(android.view.WindowInsets.Type.systemBars()
+                    | android.view.WindowInsets.Type.ime() | android.view.WindowInsets.Type.displayCutout());
+            v.setPadding(s.left, s.top, s.right, s.bottom);
+            return android.view.WindowInsets.CONSUMED;
+        });
         stage.addView(view, new FrameLayout.LayoutParams(-1, -1));
 
         // in alto: Fatto a sinistra, titolo, annulla/ripeti e altro a destra

@@ -10,3 +10,12 @@
 -keep class androidx.work.impl.** { *; }
 -keep class * extends androidx.work.ListenableWorker { <init>(...); }
 -keep class * extends androidx.work.InputMerger { <init>(); }
+
+# LiteRT-LM (modello sul dispositivo) e LiteRT: il codice nativo richiama classi e metodi Java per nome
+# e la libreria non porta regole sue, quindi si tengono interi.
+-keep class com.google.ai.edge.litertlm.** { *; }
+-keep class com.google.ai.edge.litert.** { *; }
+-keepclasseswithmembernames,includedescriptorclasses class * { native <methods>; }
+-dontwarn com.google.ai.edge.**
+# AICore (Gemini Nano) passa dati per riflessione
+-keep class com.google.mlkit.genai.** { *; }

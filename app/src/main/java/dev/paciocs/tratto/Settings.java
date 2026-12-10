@@ -81,6 +81,10 @@ public final class Settings {
     }
     public static void setDarkPages(Context c, boolean v) { darkPagesCache = v; put(c, "darkPages", v); }
 
+    /** Barra di stato (ora, batteria) visibile; la barra dei tasti invece è sempre nascosta. */
+    public static boolean statusBar(Context c) { return b(c, "statusBar", true); }
+    public static void setStatusBar(Context c, boolean v) { put(c, "statusBar", v); }
+
     public static boolean hoverCursor(Context c) { return b(c, "hoverCursor", true); }
     public static void setHoverCursor(Context c, boolean v) { put(c, "hoverCursor", v); }
 

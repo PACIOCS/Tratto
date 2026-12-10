@@ -10,8 +10,8 @@ android {
         applicationId = 'dev.paciocs.tratto'
         minSdk = 29
         targetSdk = 36
-        versionCode = 19
-        versionName = '1.2'
+        versionCode = 20
+        versionName = '1.3'
         ndk { abiFilters 'arm64-v8a', 'armeabi-v7a' }
     }
 
@@ -25,9 +25,23 @@ android {
         }
     }
 
+    // il modello sul dispositivo gira solo su ARM a 64 bit: le librerie LiteRT a 32 bit non servono
+    packaging {
+        jniLibs {
+            excludes += ['lib/armeabi-v7a/libLiteRt*.so', 'lib/armeabi-v7a/liblitert_jni.so']
+        }
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+    }
+}
+
+// LiteRT-LM è compilato con un Kotlin più nuovo di quello integrato in AGP: basta leggerne le classi
+kotlin {
+    compilerOptions {
+        freeCompilerArgs.add('-Xskip-metadata-version-check')
     }
 }
 
@@ -41,6 +55,10 @@ dependencies {
     // applica il profilo di avvio (src/main/baseline-prof.txt) anche alle installazioni fuori dal Play Store:
     // tela, penna e libreria partono già compilate invece che interpretate
     implementation 'androidx.profileinstaller:profileinstaller:1.4.1'
+    // IA sul dispositivo, prima di Gemini online: Gemini Nano (AICore, sui dispositivi che ce l'hanno)…
+    implementation 'com.google.mlkit:genai-prompt:1.0.0'
+    // …oppure un modello aperto scaricato una volta (Gemma 4 / Qwen3) e fatto girare con LiteRT-LM
+    implementation 'com.google.ai.edge.litertlm:litertlm-android:0.20.1'
 }
 
 // il CHANGELOG.md del progetto finisce negli asset: l'app lo mostra dopo ogni aggiornamento («Novità»)
