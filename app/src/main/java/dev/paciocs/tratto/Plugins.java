@@ -21,8 +21,9 @@ import java.util.regex.Pattern;
  * Plugin della comunità, dalla repo GitHub PACIOCS/Tratto-Plugins (come le liste di server dei client di Minecraft):
  * chiunque propone un plugin con una pull request, un bot lo controlla, e dopo l'approvazione finisce nell'indice.
  *
- * I plugin sono SOLO DATI (JSON): tavolozze di colori, blocchi per le mappe, basi di mappe, strumenti di studio.
- * Niente codice, immagini o link. L'app scarica l'indice, controlla l'impronta SHA-256 e la dimensione di ogni file
+ * I plugin sono DATI (JSON): tavolozze di colori, blocchi per le mappe, basi di mappe, strumenti di studio.
+ * Niente immagini o link. Unica eccezione al "niente codice": le funzioni (tipo "app"), una mini-app in un solo
+ * documento HTML che gira in PluginAppActivity, in una WebView senza rete e senza accesso ai file. L'app scarica l'indice, controlla l'impronta SHA-256 e la dimensione di ogni file
  * e lo ri-valida con le stesse regole del bot prima di installarlo: un file alterato o non valido viene rifiutato.
  */
 public final class Plugins {
@@ -31,10 +32,12 @@ public final class Plugins {
     public static final String REPO_URL = "https://github.com/PACIOCS/Tratto-Plugins";
     private static final String RAW = "https://raw.githubusercontent.com/PACIOCS/Tratto-Plugins/main/";
     public static final int MAX_BYTES = 64 * 1024;
+    /** Le funzioni (tipo "app") possono pesare di più: contengono un'intera mini-app. */
+    public static final int MAX_APP_BYTES = 512 * 1024;
 
-    public static final String PALETTE = "palette", BLOCKS = "blocks", TEMPLATES = "diagram-templates", STUDY = "study-tools";
-    public static final String[] TYPES = {PALETTE, BLOCKS, TEMPLATES, STUDY};
-    public static final String[] TYPE_NAMES = {"Tavolozze", "Blocchi per mappe", "Basi di mappe", "Strumenti di studio"};
+    public static final String PALETTE = "palette", BLOCKS = "blocks", TEMPLATES = "diagram-templates", STUDY = "study-tools", APP = "app";
+    public static final String[] TYPES = {PALETTE, BLOCKS, TEMPLATES, STUDY, APP};
+    public static final String[] TYPE_NAMES = {"Tavolozze", "Blocchi per mappe", "Basi di mappe", "Strumenti di studio", "Funzioni"};
 
     public static String typeName(String t) {
         for (int i = 0; i < TYPES.length; i++) if (TYPES[i].equals(t)) return TYPE_NAMES[i];
@@ -123,7 +126,7 @@ public final class Plugins {
                 int r;
                 while ((r = in.read(buf)) > 0) {
                     bos.write(buf, 0, r);
-                    if (bos.size() > MAX_BYTES) throw new IOException("Plugin troppo grande");
+                    if (bos.size() > MAX_APP_BYTES) throw new IOException("Plugin troppo grande");
                 }
                 b = bos.toByteArray();
             }
@@ -134,7 +137,8 @@ public final class Plugins {
         String text = new String(b, StandardCharsets.UTF_8);
         JSONObject o;
         try { o = new JSONObject(text); } catch (org.json.JSONException e) { throw new IOException("Plugin non leggibile"); }
-        String err = validate(o, info.id);
+        String err = sizeError(b.length, o);
+        if (err == null) err = validate(o, info.id);
         if (err != null) throw new IOException("Plugin non valido: " + err);
         File f = file(c, info.id);
         f.getParentFile().mkdirs();
@@ -145,12 +149,13 @@ public final class Plugins {
 
     /** Plugin da un file scelto dall'utente (per provarlo prima di proporlo): stesse regole. null se installato. */
     public static String installLocal(Context c, byte[] b) {
-        if (b.length > MAX_BYTES) return "troppo grande";
+        if (b.length > MAX_APP_BYTES) return "troppo grande";
         String text = new String(b, StandardCharsets.UTF_8);
         if (text.startsWith("\uFEFF")) return "il file inizia con un BOM";
         JSONObject o;
         try { o = new JSONObject(text); } catch (org.json.JSONException e) { return "non è un JSON valido"; }
-        String err = validate(o, null);
+        String err = sizeError(b.length, o);
+        if (err == null) err = validate(o, null);
         if (err != null) return err;
         String id = o.optString("id");
         File f = file(c, id);
@@ -161,11 +166,23 @@ public final class Plugins {
         return null;
     }
 
+    /** 64 KiB per tutti i tipi, 512 KiB per le funzioni (stessa regola del bot). null se va bene. */
+    private static String sizeError(int bytes, JSONObject o) {
+        if (bytes > MAX_APP_BYTES) return "troppo grande (massimo 512 KB)";
+        if (!APP.equals(o.optString("type")) && bytes > MAX_BYTES) return "troppo grande (massimo 64 KB)";
+        return null;
+    }
+
     public static void uninstall(Context c, String id) {
         //noinspection ResultOfMethodCallIgnored
         file(c, id).delete();
         prefs(c).edit().remove("on_" + id).apply();
         cache = null;
+        // i dati salvati da una funzione se ne vanno con lei
+        if (ID.matcher(id).matches()) {
+            c.getApplicationContext().deleteSharedPreferences(PluginAppActivity.storageName(id));
+            try { android.webkit.WebStorage.getInstance().deleteOrigin(PluginAppActivity.origin(id)); } catch (Throwable ignored) { }
+        }
     }
 
     public static void setEnabled(Context c, String id, boolean on) {
@@ -306,6 +323,19 @@ public final class Plugins {
         return out;
     }
 
+    /** Funzioni attive (tipo "app"): si aprono dal menu Inserisci della nota. */
+    public static List<Info> apps(Context c) { return enabled(c, APP); }
+
+    private static JSONObject app(Info i) {
+        JSONObject a = i.content == null ? null : i.content.optJSONObject("app");
+        return a == null ? new JSONObject() : a;
+    }
+
+    public static String appTitle(Info i) { return app(i).optString("title", i.name); }
+    public static String appDescription(Info i) { return app(i).optString("description", ""); }
+    public static String appIcon(Info i) { return app(i).optString("icon", "puzzle"); }
+    public static String appHtml(Info i) { return app(i).optString("html", ""); }
+
     public static final class StudyTool {
         public final String name, description, prompt, output, source;
         StudyTool(String name, String description, String prompt, String output, String source) {
@@ -340,6 +370,47 @@ public final class Plugins {
             "chiave api", "api key", "password", "token", "dati personali", "personal data", "indirizzo email", "email address",
             "numero di telefono", "invia a", "send to", "jailbreak"};
     private static final Pattern DAN = Pattern.compile("\\bDAN\\b");
+    /** Icone che una funzione può usare (come APP_ICONS nel validatore). */
+    private static final String[] APP_ICONS = {"diagram", "sparkle", "puzzle", "blocks", "shapes", "grid", "list", "checklist",
+            "numbers", "text", "pen", "ruler", "board", "templates", "play", "palette", "layout", "star"};
+    /**
+     * Controllo statico del documento delle funzioni: le stesse espressioni di HTML_BLOCKLIST nel validatore.
+     * Non è la protezione vera (quella è la sandbox di PluginAppActivity), ferma solo i tentativi evidenti.
+     */
+    private static final String[][] HTML_BANNED = {
+            {"\\bfetch\\s*\\(", "fetch("},
+            {"XMLHttpRequest", "XMLHttpRequest"},
+            {"WebSocket", "WebSocket"},
+            {"EventSource", "EventSource"},
+            {"sendBeacon", "navigator.sendBeacon"},
+            {"\\bimport\\s*\\(", "import("},
+            {"importScripts", "importScripts"},
+            {"serviceWorker", "serviceWorker"},
+            {"RTCPeerConnection", "RTCPeerConnection"},
+            {"<\\s*script\\b[^>]*\\bsrc\\s*=", "<script src"},
+            {"<\\s*link\\b", "<link"},
+            {"<\\s*i?frame\\b", "<iframe"},
+            {"<\\s*object\\b", "<object"},
+            {"<\\s*embed\\b", "<embed"},
+            {"<\\s*base\\b", "<base"},
+            {"http-equiv\\s*=\\s*[\"']?\\s*refresh", "meta refresh"},
+            {"\\bhttps?:", "http:// o https://"},
+            {"\\bwindow\\s*\\.\\s*open\\b", "window.open"},
+            {"\\bdocument\\s*\\.\\s*cookie\\b", "document.cookie"},
+            {"\\beval\\s*\\(", "eval("},
+            {"\\bnew\\s+Function\\b", "new Function"},
+            {"\\bset(?:Timeout|Interval)\\s*\\(\\s*[\"'`]", "setTimeout/setInterval con un testo"},
+            {"\\bsrcdoc\\b", "srcdoc"},
+    };
+    private static Pattern[] htmlBanned;
+
+    private static synchronized Pattern[] htmlBanned() {
+        if (htmlBanned == null) {
+            htmlBanned = new Pattern[HTML_BANNED.length];
+            for (int i = 0; i < HTML_BANNED.length; i++) htmlBanned[i] = Pattern.compile(HTML_BANNED[i][0], Pattern.CASE_INSENSITIVE);
+        }
+        return htmlBanned;
+    }
 
     static boolean known(String type) {
         for (String t : TYPES) if (t.equals(type)) return true;
@@ -429,6 +500,20 @@ public final class Plugins {
                     }
                     break;
                 }
+                case APP: {
+                    keys(c, "content", "app");
+                    JSONObject a = c.optJSONObject("app");
+                    if (a == null) throw new Bad("manca «app»");
+                    keys(a, "app", "title", "description", "icon", "html");
+                    str(a, "title", 1, 40, false);
+                    if (a.has("description")) str(a, "description", 0, 200, false);
+                    String icon = str(a, "icon", 1, 20, false);
+                    boolean ok = false;
+                    for (String ic : APP_ICONS) ok |= ic.equals(icon);
+                    if (!ok) throw new Bad("icona non valida");
+                    html(a.opt("html"));
+                    break;
+                }
                 default: throw new Bad("tipo sconosciuto");
             }
             return null;
@@ -498,6 +583,26 @@ public final class Plugins {
         if (URL.matcher(s).find()) throw new Bad("niente link in «" + k + "»");
         if (HTML.matcher(s).find()) throw new Bad("niente HTML in «" + k + "»");
         return s;
+    }
+
+    /** Il documento HTML di una funzione: niente caratteri di controllo (tranne tab e a capo), al massimo 512 KiB, niente rete. */
+    private static void html(Object v) throws Bad {
+        if (!(v instanceof String)) throw new Bad("manca «html»");
+        String s = (String) v;
+        if (s.trim().isEmpty()) throw new Bad("«html» è vuoto");
+        for (int i = 0; i < s.length(); i++) {
+            char ch = s.charAt(i);
+            boolean bad = (ch < 0x20 && ch != '\t' && ch != '\n' && ch != '\r') || (ch >= 0x7F && ch <= 0x9F)
+                    || (ch >= 0x202A && ch <= 0x202E) || (ch >= 0x2066 && ch <= 0x2069);
+            if (Character.isHighSurrogate(ch)) {
+                if (i + 1 >= s.length() || !Character.isLowSurrogate(s.charAt(i + 1))) bad = true; else i++;
+            } else if (Character.isLowSurrogate(ch)) bad = true;
+            if (bad) throw new Bad("caratteri non ammessi in «html»");
+        }
+        if (s.getBytes(StandardCharsets.UTF_8).length > MAX_APP_BYTES) throw new Bad("«html» troppo grande (massimo 512 KB)");
+        Pattern[] ps = htmlBanned();
+        for (int i = 0; i < ps.length; i++)
+            if (ps[i].matcher(s).find()) throw new Bad("la funzione contiene «" + HTML_BANNED[i][1] + "», che non è ammesso");
     }
 
     private static JSONArray arr(JSONObject o, String k, int min, int max) throws Bad {

@@ -68,7 +68,20 @@ public class DiagramActivity extends Activity implements DiagramView.Host {
         oldFile = in.getStringExtra("oldFile");
         String id = in.getStringExtra("diagramId");
         view = new DiagramView(this, this);
-        if (b != null && b.getString("json") != null) {
+        JSONObject draft = b == null && in.getBooleanExtra("draft", false) ? readDraft(dir) : null;
+        if (draft != null) {
+            // mappa lasciata a metà (app chiusa o tablet spento): si riparte da dov'era
+            try {
+                view.diagram = Diagram.fromJson(draft.getJSONObject("diagram"), true);
+                view.diagram.id = draft.getString("id");
+                isNew = draft.optBoolean("isNew");
+                if (draft.has("oldFile")) oldFile = draft.getString("oldFile");
+                dirty = true;
+            } catch (Exception e) { draft = null; }
+        }
+        if (draft != null) {
+            // già caricata dalla bozza
+        } else if (b != null && b.getString("json") != null) {
             try {
                 view.diagram = Diagram.fromJson(new JSONObject(b.getString("json")), true);
                 view.diagram.id = b.getString("id");
@@ -96,10 +109,66 @@ public class DiagramActivity extends Activity implements DiagramView.Host {
                     android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::finishSaving);
         view.fit();
         refresh();
-        if (b == null && isNew) {
+        handler.postDelayed(autosave, AUTOSAVE_MS);
+        if (b == null && isNew && draft == null) {
             if (in.getBooleanExtra("ai", false) && DiagramAI.available()) view.post(this::showAi);
             else view.post(() -> showTemplates(true));
         }
+    }
+
+    // ---------------- salvataggio automatico (bozza ogni 5 secondi)
+
+    static final String DRAFT = "mappa_in_corso.json";
+    private static final long AUTOSAVE_MS = 5000;
+    private final android.os.Handler handler = new android.os.Handler(android.os.Looper.getMainLooper());
+    private String lastDraft;
+    private boolean closed;
+    private final Runnable autosave = new Runnable() {
+        @Override public void run() {
+            writeDraft();
+            if (!closed) handler.postDelayed(this, AUTOSAVE_MS);
+        }
+    };
+
+    /** Bozza della mappa nella cartella della nota, se c'è (letta da qui e dall'editor della nota). */
+    static JSONObject readDraft(File dir) {
+        File f = new File(dir, DRAFT);
+        if (!f.exists()) return null;
+        try {
+            return new JSONObject(new String(java.nio.file.Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8));
+        } catch (Exception e) { return null; }
+    }
+
+    private void writeDraft() {
+        if (closed || view == null || view.diagram == null || !dirty) return;
+        try {
+            JSONObject o = new JSONObject();
+            o.put("diagram", view.diagram.toJson());
+            o.put("id", view.diagram.id);
+            o.put("isNew", isNew);
+            if (oldFile != null) o.put("oldFile", oldFile);
+            String s = o.toString();
+            if (s.equals(lastDraft)) return;
+            lastDraft = s;
+            final File dst = new File(dir, DRAFT), tmp = new File(dir, DRAFT + ".tmp");
+            bg.execute(() -> {
+                try {
+                    java.nio.file.Files.write(tmp.toPath(), s.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    if (!closed) tmp.renameTo(dst); else tmp.delete();
+                } catch (Exception ignored) { }
+            });
+        } catch (Exception ignored) { }
+    }
+
+    private void dropDraft() {
+        closed = true;
+        handler.removeCallbacks(autosave);
+        bg.execute(() -> { new File(dir, DRAFT).delete(); new File(dir, DRAFT + ".tmp").delete(); });
+    }
+
+    @Override protected void onPause() {
+        super.onPause();
+        writeDraft();
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
@@ -114,6 +183,7 @@ public class DiagramActivity extends Activity implements DiagramView.Host {
 
     @Override protected void onDestroy() {
         super.onDestroy();
+        handler.removeCallbacks(autosave);
         if (tts != null) { tts.stop(); tts.shutdown(); }
         bg.shutdown();
     }
@@ -897,9 +967,10 @@ public class DiagramActivity extends Activity implements DiagramView.Host {
     @Override public void onBackPressed() { finishSaving(); }
 
     private void finishSaving() {
-        if (!dirty && !isNew) { finish(); return; }
+        if (!dirty && !isNew) { dropDraft(); finish(); return; }
         if (view.diagram.nodes.isEmpty()) {
             Ui.toast(this, "La mappa è vuota: non la inserisco");
+            dropDraft();
             finish();
             return;
         }
@@ -917,6 +988,7 @@ public class DiagramActivity extends Activity implements DiagramView.Host {
                     out.putExtra("diagramId", d.id);
                     if (oldFile != null) out.putExtra("oldFile", oldFile);
                     setResult(RESULT_OK, out);
+                    dropDraft();
                     finish();
                 });
             } catch (Throwable e) {

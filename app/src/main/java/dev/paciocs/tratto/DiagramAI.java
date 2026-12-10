@@ -130,10 +130,102 @@ final class DiagramAI {
         java.util.ArrayList<String> asked = new java.util.ArrayList<>();
         asked.add(q.toString());
         r.effort = Math.max(Gemini.MEDIUM, StudyTools.effortFor(asked, pages));
+        // i modelli sul tablet scrivono bene un elenco rientrato, male un JSON lungo: si chiede l'elenco e lo si converte
+        if (OnDevice.deviceFirst(a, pages)) {
+            try {
+                Diagram d = outlineAttempt(a, r, t, q.toString(), p);
+                if (d != null) return d;
+            } catch (java.io.IOException e) {
+                if (!Gemini.configured(a) || OnDevice.mode(a) == OnDevice.DEVICE_ONLY) throw e;
+            }
+        }
         JSONObject o = Gemini.generateJson(a, r);
         Diagram d = fromAnswer(o, layoutFor(p.kind));
         if (d.nodes.isEmpty()) throw new java.io.IOException("L'IA non ha restituito una mappa, riprova");
         return d;
+    }
+
+    /** Mappa chiesta come elenco puntato rientrato (adatto ai modelli piccoli); null se la risposta non è usabile. */
+    private static Diagram outlineAttempt(Activity a, Gemini.Request json, Gemini.Turn withPages, String ask, Params p) throws java.io.IOException {
+        Gemini.Request r = new Gemini.Request();
+        r.system = json.system;
+        r.effort = json.effort;
+        String fmt = "\n\nRispondi SOLO con un elenco puntato rientrato, senza altro testo prima o dopo, così:\n"
+                + "TITOLO: titolo della mappa\n"
+                + "- concetto principale\n"
+                + "  - idea collegata\n"
+                + "    - dettaglio\n"
+                + "  - altra idea\n"
+                + "Ogni livello è rientrato di due spazi in più rispetto al blocco da cui parte la freccia. Un solo blocco al primo livello."
+                + (p.kind == 2 ? " Nei diagrammi di flusso scrivi all'inizio del blocco il tipo tra parentesi quadre: [inizio], [fine], "
+                        + "[domanda], [azione], [dato]; sotto una [domanda] metti i due rami che iniziano con «sì:» e «no:»." : "")
+                + (p.kind == 3 ? " Nella linea del tempo ogni evento sta sotto quello precedente." : "");
+        Gemini.Turn t = new Gemini.Turn("user");
+        for (int i = 0; i < withPages.parts.length(); i++) {
+            JSONObject part = withPages.parts.optJSONObject(i);
+            if (part != null && part.has("inline_data")) t.parts.put(part);
+        }
+        // si toglie la descrizione del formato JSON e si mette quella dell'elenco
+        String end = "title è il titolo della mappa (max 5 parole).";
+        int f0 = ask.indexOf("\nFormato: nodes"), f1 = ask.indexOf(end);
+        String q = f0 >= 0 && f1 > f0 ? ask.substring(0, f0) + ask.substring(f1 + end.length()) : ask;
+        t.text(q + fmt);
+        r.turns.add(t);
+        String s = Gemini.generate(a, r);
+        Diagram d = fromOutline(s, layoutFor(p.kind));
+        return d.nodes.size() >= 2 ? d : null;
+    }
+
+    /** Elenco rientrato → mappa: la profondità del rientro dice chi è il genitore. */
+    static Diagram fromOutline(String s, String layout) {
+        JSONObject o = new JSONObject();
+        JSONArray nodes = new JSONArray(), links = new JSONArray();
+        java.util.ArrayList<int[]> stack = new java.util.ArrayList<>();   // {rientro, indice nodo}
+        java.util.ArrayList<String> ids = new java.util.ArrayList<>();
+        String title = "";
+        try {
+            for (String raw : s.replace("\r", "").split("\n")) {
+                if (raw.trim().isEmpty() || raw.trim().startsWith("```")) continue;
+                String line = raw.replace("\t", "    ");
+                int ind = 0;
+                while (ind < line.length() && line.charAt(ind) == ' ') ind++;
+                String txt = line.trim();
+                if (txt.toUpperCase(java.util.Locale.ITALIAN).startsWith("TITOLO:")) { title = txt.substring(7).trim(); continue; }
+                java.util.regex.Matcher m = java.util.regex.Pattern.compile("^(?:[-*•+]|\\d+[.)])\\s+(.*)$").matcher(txt);
+                if (!m.matches()) continue;
+                txt = m.group(1).replace("**", "").trim();
+                String kind = "", label = "";
+                java.util.regex.Matcher k = java.util.regex.Pattern.compile("^\\[([^\\]]{1,12})\\]\\s*(.*)$").matcher(txt);
+                if (k.matches()) {
+                    String w = k.group(1).toLowerCase(java.util.Locale.ITALIAN);
+                    kind = w.startsWith("iniz") ? "start" : w.startsWith("fin") ? "end" : w.startsWith("dom") ? "decision"
+                            : w.startsWith("dat") ? "data" : "step";
+                    txt = k.group(2).trim();
+                }
+                java.util.regex.Matcher br = java.util.regex.Pattern.compile("^(sì|si|no)\\s*[:,-]\\s*(.*)$", java.util.regex.Pattern.CASE_INSENSITIVE).matcher(txt);
+                if (br.matches() && br.group(2).length() > 0) { label = br.group(1).toLowerCase(java.util.Locale.ITALIAN).replace("si", "sì"); txt = br.group(2).trim(); }
+                if (txt.isEmpty()) continue;
+                while (!stack.isEmpty() && stack.get(stack.size() - 1)[0] >= ind) stack.remove(stack.size() - 1);
+                String id = "n" + (ids.size() + 1);
+                String parent = stack.isEmpty() ? "" : ids.get(stack.get(stack.size() - 1)[1]);
+                if (parent.isEmpty() && !ids.isEmpty()) parent = ids.get(0);   // una sola radice
+                JSONObject n = new JSONObject();
+                n.put("id", id); n.put("text", txt); n.put("parent", parent); n.put("kind", kind);
+                nodes.put(n);
+                if (!label.isEmpty() && !parent.isEmpty()) {
+                    JSONObject l = new JSONObject();
+                    l.put("from", parent); l.put("to", id); l.put("label", label);
+                    links.put(l);
+                }
+                ids.add(id);
+                stack.add(new int[]{ind, ids.size() - 1});
+                if (ids.size() >= 60) break;
+            }
+            o.put("title", title);
+            o.put("nodes", nodes);
+            o.put("links", links);
+        } catch (org.json.JSONException ignored) { }
+        return fromAnswer(o, layout);
     }
 
     /** Risposta dell'IA → mappa (scarta id ripetuti, genitori inesistenti e cicli). */
@@ -216,10 +308,22 @@ final class DiagramAI {
                 + "»: sotto-concetti, dettagli o esempi che mancano, senza ripetere quelli già presenti. "
                 + (dsa ? "Al massimo 5 parole per blocco, parole chiave semplici, un'emoji iniziale solo se aiuta a ricordare." : "Al massimo 8 parole per blocco.")
                 + " Se non sei sicuro di un'informazione, non metterla.";
-        r.turns.add(new Gemini.Turn("user").text(q));
         r.effort = Gemini.MEDIUM;
-        JSONObject o = Gemini.generateJson(a, r);
         java.util.ArrayList<String> out = new java.util.ArrayList<>();
+        if (OnDevice.deviceFirst(a, 0)) {
+            // sul tablet: un blocco per riga, più facile per i modelli piccoli
+            r.schema = null;
+            r.turns.add(new Gemini.Turn("user").text(q + "\n\nRispondi solo con i blocchi, uno per riga, ognuno preceduto da «- »."));
+            for (String line : Gemini.generate(a, r).split("\n")) {
+                String x = line.trim().replaceFirst("^(?:[-*•+]|\\d+[.)])\\s+", "").replace("**", "").trim();
+                if (!x.isEmpty() && x.length() <= 120 && !x.endsWith(":") && out.size() < 6) out.add(x);
+            }
+            if (!out.isEmpty()) return out;
+            r.schema = Gemini.object(Gemini.obj("children", Gemini.list(Gemini.str())), "children");
+            r.turns.clear();
+        }
+        r.turns.add(new Gemini.Turn("user").text(q));
+        JSONObject o = Gemini.generateJson(a, r);
         JSONArray cs = o.optJSONArray("children");
         if (cs != null) for (int i = 0; i < Math.min(6, cs.length()); i++) {
             String s = cs.optString(i, "").trim();

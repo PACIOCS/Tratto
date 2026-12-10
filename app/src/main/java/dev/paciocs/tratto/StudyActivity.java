@@ -499,11 +499,12 @@ public class StudyActivity extends Activity {
 
     /** Messaggio di chat (o strumento a testo). prompt = testo davvero inviato, null = uguale a visible. */
     private void sendChat(String visible, String prompt, String toolTitle) {
+        final boolean wantsDoc = prompt == null && StudyTools.asksForDocument(visible);
         ready(() -> {
             StudyStore.Message u = new StudyStore.Message();
             u.role = "user";
             u.text = visible;
-            u.prompt = prompt;
+            u.prompt = wantsDoc ? visible + StudyTools.DOCUMENT : prompt;
             if (chat.messages.isEmpty()) chat.title = toolTitle != null ? toolTitle : shorten(visible, 48);
             chat.messages.add(u);
             StudyStore.Message a = new StudyStore.Message();
@@ -518,7 +519,7 @@ public class StudyActivity extends Activity {
                 try {
                     NoteContext.Pages pages = contextPages();
                     Gemini.Request req = new Gemini.Request();
-                    req.system = StudyTools.SYSTEM;
+                    req.system = pages == null ? StudyTools.SYSTEM + "\n\n" + StudyTools.FREE : StudyTools.SYSTEM;
                     boolean first = true;
                     for (StudyStore.Message m : chat.messages) {
                         if (m == a || m.error) continue;
@@ -544,6 +545,8 @@ public class StudyActivity extends Activity {
                     main.post(() -> {
                         a.text = full.isEmpty() ? (cancel.get() ? "(interrotto)" : "Nessuna risposta") : full;
                         finish(a);
+                        // «fammi una nota su…»: la dispensa diventa subito una nota in PDF
+                        if (wantsDoc && !full.isEmpty() && !cancel.get()) saveAsNote(full);
                     });
                 } catch (Throwable e) {
                     main.post(() -> fail(a, e));
@@ -613,9 +616,47 @@ public class StudyActivity extends Activity {
         return false;
     }
 
+    /** Argomento scelto per lavorare senza nota (strumenti su un tema invece che sugli appunti). */
+    private String topic;
+
+    /** Senza nota: chiede l'argomento, poi esegue. Con la nota esegue subito. */
+    private void withSubject(String what, Runnable r) {
+        if (chat.hasNote()) { topic = null; r.run(); return; }
+        android.widget.EditText e = new android.widget.EditText(this);
+        e.setSingleLine(false);
+        e.setMaxLines(4);
+        e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        e.setHint("Es.: la Rivoluzione francese, le equazioni di secondo grado…");
+        LinearLayout box = new LinearLayout(this);
+        box.setPadding(dp(20), dp(8), dp(20), 0);
+        box.addView(e, new LinearLayout.LayoutParams(-1, -2));
+        new AlertDialog.Builder(this).setTitle(what + ": su quale argomento?")
+                .setMessage("Non hai scelto una nota: scrivi l'argomento e l'IA lavora con le sue conoscenze.")
+                .setView(box)
+                .setPositiveButton("Vai", (d, w) -> {
+                    String s = e.getText().toString().trim();
+                    if (s.isEmpty()) { Ui.toast(this, "Scrivi un argomento"); return; }
+                    topic = s;
+                    r.run();
+                })
+                .setNeutralButton("Scegli una nota", (d, w) -> pickNote())
+                .setNegativeButton("Annulla", null).show();
+    }
+
+    /** Il prompt dello strumento, adattato quando si lavora su un argomento invece che sugli appunti. */
+    private String forTopic(String prompt) {
+        if (chat.hasNote() || topic == null) return prompt;
+        return "Non ci sono appunti allegati: lavora sull'argomento «" + topic + "» usando le tue conoscenze, "
+                + "al livello adatto a uno studente, senza inventare: se non sei sicuro di qualcosa dillo. "
+                + "Dove le istruzioni parlano di «nota», «appunti» o «materiale», intendi questo argomento.\n\n" + prompt;
+    }
+
+    private String subjectTitle() { return chat.hasNote() ? noteTitle() : topic; }
+
     private void runTextTool(StudyTools.Tool t) {
-        if (!needNote()) return;
-        sendChat(t.label, t.prompt, t.label + " · " + noteTitle());
+        if (t.id.equals("check") && !needNote()) return;   // correggere gli appunti richiede gli appunti
+        withSubject(t.label, () -> sendChat(t.label + (chat.hasNote() ? "" : ": " + topic), forTopic(t.prompt),
+                t.label + " · " + subjectTitle()));
     }
 
     private String noteTitle() { return note != null ? note.title : chat.noteTitle; }
@@ -624,15 +665,18 @@ public class StudyActivity extends Activity {
 
     private interface JsonDone { void accept(JSONObject o, StudyStore.Message a) throws Exception; }
 
-    private void runStructured(String visible, String kind, Gemini.Request req, String prompt, JsonDone done) {
-        if (!needNote()) return;
+    private void runStructured(String visible, String kind, Gemini.Request req, String prompt0, JsonDone done) {
+        String prompt = forTopic(prompt0);
+        if (!chat.hasNote() && topic != null) visible = visible + ": " + topic;
+        final String vis = visible;
         ready(() -> {
+            String visible2 = vis;
             StudyStore.Message u = new StudyStore.Message();
             u.role = "user";
-            u.text = visible;
+            u.text = visible2;
             u.kind = kind;
             u.prompt = prompt;
-            if (chat.messages.isEmpty()) chat.title = visible + " · " + noteTitle();
+            if (chat.messages.isEmpty()) chat.title = chat.hasNote() ? visible2 + " · " + noteTitle() : visible2;
             chat.messages.add(u);
             StudyStore.Message a = new StudyStore.Message();
             a.role = "model";
@@ -645,10 +689,22 @@ public class StudyActivity extends Activity {
                 try {
                     NoteContext.Pages pages = contextPages();
                     Gemini.Turn t = new Gemini.Turn("user");
-                    NoteContext.addTo(t, note, pages);
-                    t.text(prompt);
-                    req.turns.add(t);
-                    JSONObject o = Gemini.generateJson(this, req);
+                    if (pages != null) NoteContext.addTo(t, note, pages);
+                    JSONObject o;
+                    if (StudyStore.KIND_MAP.equals(kind) && OnDevice.deviceFirst(this, pages == null ? 0 : pages.jpegBase64.size())) {
+                        // sul tablet la mappa si chiede come elenco rientrato (il JSON lungo i modelli piccoli lo sbagliano)
+                        Gemini.Request lr = new Gemini.Request();
+                        lr.system = req.system;
+                        lr.effort = req.effort;
+                        t.text(forTopic(StudyTools.MAP_OUTLINE_PROMPT));
+                        lr.turns.add(t);
+                        o = StudyTools.outlineToMap(Gemini.generate(this, lr));
+                        if (o.getJSONArray("branches").length() == 0) throw new java.io.IOException("L'IA non ha restituito una mappa, riprova");
+                    } else {
+                        t.text(prompt);
+                        req.turns.add(t);
+                        o = Gemini.generateJson(this, req);
+                    }
                     main.post(() -> {
                         try { done.accept(o, a); finish(a); }
                         catch (Exception e) { fail(a, e); }
@@ -661,7 +717,10 @@ public class StudyActivity extends Activity {
     }
 
     private void askFlashcards() {
-        if (!needNote()) return;
+        withSubject("Flashcard", this::askFlashcards2);
+    }
+
+    private void askFlashcards2() {
         String[] counts = {"10 flashcard", "20 flashcard", "30 flashcard"};
         int[] n = {10, 20, 30};
         new AlertDialog.Builder(this).setTitle("Quante flashcard?")
@@ -679,7 +738,10 @@ public class StudyActivity extends Activity {
     }
 
     private void askQuiz() {
-        if (!needNote()) return;
+        withSubject("Quiz", this::askQuiz2);
+    }
+
+    private void askQuiz2() {
         String[] counts = {"5 domande", "10 domande", "15 domande"};
         int[] n = {5, 10, 15};
         new AlertDialog.Builder(this).setTitle("Quante domande?")
@@ -694,6 +756,10 @@ public class StudyActivity extends Activity {
     }
 
     private void runMap() {
+        withSubject("Mappa concettuale", this::runMap2);
+    }
+
+    private void runMap2() {
         runStructured("Mappa concettuale", StudyStore.KIND_MAP, StudyTools.mapRequest(), StudyTools.MAP_PROMPT, (o, a) -> {
             a.data = o.toString();
             a.text = StudyTools.mapToMarkdown(o);
@@ -928,7 +994,7 @@ public class StudyActivity extends Activity {
     private void saveAsNote(String text) {
         io.execute(() -> {
             try {
-                Note n = StudyTools.textToNote(this, store, resultTitle(), text);
+                Note n = StudyTools.textToPdfNote(this, store, resultTitle(), text);
                 main.post(() -> offerOpen(n, "Nota creata"));
             } catch (Exception e) {
                 main.post(() -> Ui.toast(this, "Impossibile creare la nota: " + Net.explain(e)));

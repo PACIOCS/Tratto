@@ -108,9 +108,10 @@ public class PluginsActivity extends Activity {
         int side = dp(16);
         col.setPadding(side, 0, side, dp(32));
 
-        TextView intro = Ui.text(this, "Tavolozze, blocchi e basi per le mappe, strumenti per l'assistente di studio: fatti dalla comunità. "
-                + "Sono solo dati, mai programmi: ogni plugin viene controllato da un bot su GitHub prima di arrivare qui, "
-                + "e Tratto lo ricontrolla prima di installarlo.", 14, Ui.MUTED);
+        TextView intro = Ui.text(this, "Tavolozze, blocchi e basi per le mappe, strumenti per l'assistente di studio e funzioni "
+                + "(piccole app da usare nelle note): fatti dalla comunità. Ogni plugin viene controllato da un bot su GitHub prima "
+                + "di arrivare qui, e Tratto lo ricontrolla prima di installarlo. Le funzioni girano isolate: niente internet, "
+                + "niente accesso ai tuoi file.", 14, Ui.MUTED);
         intro.setPadding(dp(4), 0, dp(4), dp(12));
         col.addView(intro);
 
@@ -228,7 +229,7 @@ public class PluginsActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         View ic = new View(this);
-        ic.setBackground(Sheet.icon(iconFor(local.type), Ui.ACCENT));
+        ic.setBackground(Sheet.icon(Plugins.APP.equals(local.type) && local.content != null ? Plugins.appIcon(local) : iconFor(local.type), Ui.ACCENT));
         top.addView(ic, new LinearLayout.LayoutParams(dp(24), dp(24)));
         LinearLayout tcol = new LinearLayout(this);
         tcol.setOrientation(LinearLayout.VERTICAL);
@@ -253,6 +254,8 @@ public class PluginsActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.END);
         if (installed) {
+            if (Plugins.APP.equals(local.type) && local.enabled)
+                actions.addView(button("Apri", true, () -> startActivity(new Intent(this, PluginAppActivity.class).putExtra("id", local.id))));
             if (remote != null && Plugins.compareVersions(remote.version, local.version) > 0)
                 actions.addView(button("Aggiorna a " + remote.version, true, () -> install(remote)));
             actions.addView(button("Rimuovi", false, () -> Ui.confirm(this, "Rimuovere «" + local.name + "»?",
@@ -273,6 +276,7 @@ public class PluginsActivity extends Activity {
             case Plugins.PALETTE: return "palette";
             case Plugins.BLOCKS: return "blocks";
             case Plugins.TEMPLATES: return "diagram";
+            case Plugins.APP: return "puzzle";
             default: return "sparkle";
         }
     }
@@ -310,7 +314,7 @@ public class PluginsActivity extends Activity {
         bg.execute(() -> {
             try (java.io.InputStream in = getContentResolver().openInputStream(u)) {
                 byte[] b = Net.readAll(in);
-                if (b.length > Plugins.MAX_BYTES) throw new Exception("Plugin troppo grande (massimo 64 KB)");
+                if (b.length > Plugins.MAX_APP_BYTES) throw new Exception("Plugin troppo grande (massimo 512 KB)");
                 String err = Plugins.installLocal(this, b);
                 runOnUiThread(() -> {
                     if (err != null) Ui.toast(this, "Plugin non valido: " + err);

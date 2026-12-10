@@ -161,6 +161,24 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         // «Nuova mappa» dalla libreria: si apre subito l'editor delle mappe
         fromNewDiagram = getIntent().getBooleanExtra("newDiagram", false);
         if (b == null && fromNewDiagram) canvas.post(() -> openDiagram(null, null));
+        // una mappa rimasta a metà (app chiusa mentre la si faceva) si riapre da sola, dov'era
+        else if (b == null && note != null && new File(note.dir, DiagramActivity.DRAFT).exists())
+            canvas.post(this::resumeDiagramDraft);
+    }
+
+    private void resumeDiagramDraft() {
+        if (note == null) return;
+        commitText();
+        saveNow();
+        Intent i = new Intent(this, DiagramActivity.class);
+        i.putExtra("dir", note.dir.getAbsolutePath());
+        i.putExtra("noteId", note.id);
+        i.putExtra("page", canvas.currentPage());
+        i.putExtra("draft", true);
+        // se la bozza veniva da «Nuova mappa», annullare deve comportarsi allo stesso modo
+        org.json.JSONObject d = DiagramActivity.readDraft(note.dir);
+        if (d != null && d.optBoolean("isNew") && getIntent().getBooleanExtra("newDiagram", false)) fromNewDiagram = true;
+        startActivityForResult(i, REQ_DIAGRAM);
     }
 
     private int themeAtCreate = -1;
@@ -1191,7 +1209,8 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent e) {
         int k = e.getKeyCode();
         if (k == android.view.KeyEvent.KEYCODE_STYLUS_BUTTON_PRIMARY || k == android.view.KeyEvent.KEYCODE_STYLUS_BUTTON_SECONDARY
-                || k == android.view.KeyEvent.KEYCODE_STYLUS_BUTTON_TERTIARY || k == android.view.KeyEvent.KEYCODE_STYLUS_BUTTON_TAIL) {
+                || k == android.view.KeyEvent.KEYCODE_STYLUS_BUTTON_TERTIARY || k == android.view.KeyEvent.KEYCODE_STYLUS_BUTTON_TAIL
+                || (editingText == null && PenTest.fromPen(e))) {
             if (e.getAction() == android.view.KeyEvent.ACTION_UP && canvas != null) {
                 float x = canvas.lastPenX >= 0 ? canvas.lastPenX : canvas.getWidth() / 2f;
                 float y = canvas.lastPenY >= 0 ? canvas.lastPenY : canvas.getHeight() / 2f;
@@ -1200,6 +1219,22 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             return true;
         }
         return super.dispatchKeyEvent(e);
+    }
+
+    /** Penne (come alcune Honor) che mandano il tasto come rotella di scorrimento: un impulso = un clic. */
+    private long lastWheelClick;
+    @Override public boolean dispatchGenericMotionEvent(android.view.MotionEvent e) {
+        if (e.getActionMasked() == android.view.MotionEvent.ACTION_SCROLL && PenTest.penDevice(e.getDevice())
+                && canvas != null && editingText == null) {
+            if (e.getEventTime() - lastWheelClick > 500) {
+                lastWheelClick = e.getEventTime();
+                float x = canvas.lastPenX >= 0 ? canvas.lastPenX : canvas.getWidth() / 2f;
+                float y = canvas.lastPenY >= 0 ? canvas.lastPenY : canvas.getHeight() / 2f;
+                stylusClick(canvas.getLeft() + x, canvas.getTop() + y);
+            }
+            return true;
+        }
+        return super.dispatchGenericMotionEvent(e);
     }
 
     private void stylusClick(float x, float y) {
@@ -2457,12 +2492,27 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     // ======================================================================= immagini
 
     private static final int REQ_SCAN = 14;
+    /** Funzioni dei plugin (PluginAppActivity): restituiscono un'immagine o un testo da inserire. */
+    private static final int REQ_PLUGIN_APP = 16;
 
     private void showInsertMenu(View anchor) {
         LinearLayout box = menuBox();
         final PopupWindow[] pw = new PopupWindow[1];
         box.addView(menuRow("diagram", "Mappa o diagramma", "Con blocchi pronti, basi da cui partire" + (DiagramAI.available() ? " o con l'IA" : ""), false,
                 v -> { if (pw[0] != null) pw[0].dismiss(); openDiagram(null, null); }));
+        java.util.List<Plugins.Info> apps = Plugins.apps(this);
+        if (apps.size() > 3) {
+            box.addView(menuRow("puzzle", "Funzioni dei plugin", apps.size() + " funzioni installate", false, v -> {
+                if (pw[0] != null) pw[0].dismiss();
+                Sheet s = new Sheet(this).heading("Funzioni dei plugin");
+                for (Plugins.Info a : apps) s.item(Plugins.appIcon(a), Plugins.appTitle(a), () -> openPluginApp(a.id));
+                s.show(anchor);
+            }));
+        } else for (Plugins.Info a : apps) {
+            String sub = Plugins.appDescription(a);
+            box.addView(menuRow(Plugins.appIcon(a), Plugins.appTitle(a), sub.isEmpty() ? "Funzione di " + a.author : sub, false,
+                    v -> { if (pw[0] != null) pw[0].dismiss(); openPluginApp(a.id); }));
+        }
         box.addView(menuRow("image", "Immagine dalla galleria", null, false, v -> { if (pw[0] != null) pw[0].dismiss(); pickImage(); }));
         if (Ink.available(this))
             box.addView(menuRow("scan", "Scansiona documento", "Con la fotocamera, raddrizzato in automatico", false,
@@ -2541,6 +2591,14 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             if (res == RESULT_OK && data != null) insertScannedPages(DocScanner.pagesFromResult(data));
             return;
         }
+        if (req == REQ_PLUGIN_APP) {
+            if (res != RESULT_OK || data == null) return;
+            String file = data.getStringExtra("file"), text = data.getStringExtra("text");
+            selectTool(CanvasView.TOOL_LASSO);
+            if (file != null) canvas.insertImage(file, data.getIntExtra("w", 1), data.getIntExtra("h", 1));
+            else if (text != null) canvas.insertPlainText(text);
+            return;
+        }
         if (res != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         if (req == REQ_IMAGE) {
@@ -2565,6 +2623,16 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     // ======================================================================= mappe
 
     /** Apre l'editor delle mappe: nuova (diagramId null) o da modificare. */
+    /** Apre una funzione dei plugin: quello che inserisce finisce in questa nota (vedi REQ_PLUGIN_APP). */
+    private void openPluginApp(String pluginId) {
+        commitText();
+        saveNow();
+        Intent i = new Intent(this, PluginAppActivity.class);
+        i.putExtra("id", pluginId);
+        i.putExtra("dir", note.dir.getAbsolutePath());
+        startActivityForResult(i, REQ_PLUGIN_APP);
+    }
+
     void openDiagram(String diagramId, String oldFile) {
         commitText();
         saveNow();

@@ -28,7 +28,18 @@ public final class StudyTools {
             + "tirare a indovinare. Nei calcoli e nelle dimostrazioni procedi per passaggi e ricontrolla il risultato prima di "
             + "darlo. Se negli appunti c'è un errore, segnalalo con garbo e spiega la versione corretta. Non dire che hai fatto "
             + "cose che non puoi fare (cercare online, aprire file, ricordare altre conversazioni). Se la domanda è ambigua "
-            + "chiedi un chiarimento breve.";
+            + "chiedi un chiarimento breve.\n\n"
+            + "Stile: scrivi come un bravo insegnante, non come un chatbot. Vai subito al punto: niente frasi di apertura "
+            + "(«Certo!», «Ottima domanda», «Ecco…»), niente riepiloghi finali che ripetono quanto detto, niente offerte "
+            + "(«Se vuoi posso…»), niente emoji. Niente aggettivi enfatici (fondamentale, cruciale, affascinante) né frasi "
+            + "fatte. Frasi brevi e concrete, con esempi veri. Usa titoli ed elenchi solo quando servono davvero; una "
+            + "risposta breve resta un paragrafo.";
+
+    /** Aggiunta al sistema quando non c'è nessuna nota: domande libere, si risponde con le proprie conoscenze. */
+    public static final String FREE =
+            "In questa conversazione non c'è nessun appunto allegato e non serve: rispondi direttamente alla domanda con "
+            + "le tue conoscenze, come farebbe un insegnante preparato (per esempio «Chi era Carlo Magno?» → spiegalo). "
+            + "Non chiedere mai di caricare o scegliere appunti.";
 
     /** Strumenti che correggono o valutano: servono il modello più forte e il ragionamento al massimo. */
     private static final java.util.Set<String> HIGH_TOOLS = new java.util.HashSet<>(java.util.Arrays.asList("exam", "check", "oral"));
@@ -178,6 +189,42 @@ public final class StudyTools {
             + "da 3 a 7 rami principali (branches) e per ogni ramo da 2 a 5 concetti (items) con al massimo 2 dettagli brevi ciascuno. "
             + "Etichette brevi, massimo 5 parole.";
 
+    /** La stessa mappa chiesta come elenco rientrato: i modelli sul tablet lo scrivono molto meglio del JSON. */
+    public static final String MAP_OUTLINE_PROMPT = "Crea una mappa concettuale del materiale. Rispondi SOLO con un elenco puntato "
+            + "rientrato, senza altro testo:\n- concetto centrale (max 4 parole)\n  - ramo principale (da 3 a 7 rami)\n"
+            + "    - concetto del ramo (da 2 a 5 per ramo)\n      - dettaglio breve (al massimo 2)\nEtichette brevi, massimo 5 parole. "
+            + "Ogni livello è rientrato di due spazi in più.";
+
+    /** Elenco rientrato → mappa {center, branches[{label, items[{label, details[]}]}]}. */
+    public static JSONObject outlineToMap(String s) throws org.json.JSONException {
+        JSONObject m = new JSONObject();
+        JSONArray branches = new JSONArray();
+        java.util.ArrayList<Integer> levels = new java.util.ArrayList<>();
+        java.util.ArrayList<String[]> rows = new java.util.ArrayList<>();
+        for (String raw : s.replace("\r", "").split("\n")) {
+            String line = raw.replace("\t", "    ");
+            String t = line.trim();
+            java.util.regex.Matcher mt = java.util.regex.Pattern.compile("^(?:[-*•+]|\\d+[.)])\\s+(.*)$").matcher(t);
+            if (!mt.matches()) continue;
+            int ind = 0;
+            while (ind < line.length() && line.charAt(ind) == ' ') ind++;
+            if (!levels.contains(ind)) levels.add(ind);
+            rows.add(new String[]{String.valueOf(ind), mt.group(1).replace("**", "").trim()});
+        }
+        java.util.Collections.sort(levels);
+        JSONObject branch = null, item = null;
+        for (String[] r : rows) {
+            int lv = levels.indexOf(Integer.parseInt(r[0]));
+            if (lv == 0 && !m.has("center")) { m.put("center", r[1]); continue; }
+            if (lv <= 1) { branch = new JSONObject().put("label", r[1]).put("items", new JSONArray()); branches.put(branch); item = null; }
+            else if (lv == 2 && branch != null) { item = new JSONObject().put("label", r[1]).put("details", new JSONArray()); branch.getJSONArray("items").put(item); }
+            else if (item != null) item.getJSONArray("details").put(r[1]);
+        }
+        if (!m.has("center")) m.put("center", "Mappa");
+        m.put("branches", branches);
+        return m;
+    }
+
     /** La mappa come testo Markdown (per la chat). */
     public static String mapToMarkdown(JSONObject m) {
         StringBuilder sb = new StringBuilder("# ").append(m.optString("center")).append('\n');
@@ -248,8 +295,39 @@ public final class StudyTools {
         return n;
     }
 
-    /** PDF A4 con il testo formattato. */
+    /** PDF A4 impaginato come una dispensa. */
     public static void textToPdf(String title, String markdown, OutputStream out, float density) throws Exception {
+        StudyPdf.write(title, markdown, out);
+    }
+
+    /** La risposta diventa una nota: la dispensa in PDF come sfondo, su cui scrivere a mano. */
+    public static Note textToPdfNote(Context ctx, NoteStore store, String title, String markdown) throws Exception {
+        java.io.File tmp = new java.io.File(ctx.getCacheDir(), "dispensa.pdf");
+        try (OutputStream os = new java.io.FileOutputStream(tmp)) { StudyPdf.write(title, markdown, os); }
+        Note n = PdfTools.importPdf(ctx, store, android.net.Uri.fromFile(tmp), "");
+        String t = markdown != null && markdown.trim().startsWith("# ")
+                ? markdown.trim().substring(2).split("\n", 2)[0].trim() : title;
+        n.title = t.isEmpty() ? title : (t.length() > 80 ? t.substring(0, 80) : t);
+        store.saveMeta(n);
+        tmp.delete();
+        return n;
+    }
+
+    /** Vero se il messaggio chiede di preparare una nota, una dispensa o un PDF. */
+    public static boolean asksForDocument(String s) {
+        String t = s.toLowerCase(java.util.Locale.ITALIAN);
+        return t.matches("(?s).*\\b(crea|creami|fammi|fai|prepara|preparami|genera|scrivi|scrivimi|realizza)\\b.{0,40}\\b(nota|note|appunti|dispensa|pdf|scheda|documento)\\b.*");
+    }
+
+    /** Istruzioni per una dispensa fatta bene (si aggiungono al messaggio dello studente). */
+    public static final String DOCUMENT =
+            "\n\n[Prepara una dispensa di studio completa che diventerà un PDF. Formato Markdown: la prima riga è «# Titolo»; "
+            + "poi un'introduzione di 2-3 frasi; sezioni con «## » nell'ordine in cui conviene studiarle; dentro, paragrafi brevi, "
+            + "elenchi solo per elementi paralleli, **grassetto** per le parole chiave (poche); dove aiuta, un esempio concreto o una "
+            + "tabella con «|»; i concetti da ricordare in un riquadro che inizia con «> ». Chiudi con una sezione «## In breve» di "
+            + "3-5 punti. Niente frasi di cortesia prima o dopo la dispensa: solo la dispensa.]";
+
+    private static void unusedOldPdf(String title, String markdown, OutputStream out) throws Exception {
         PdfDocument doc = new PdfDocument();
         try {
             int W = 595, H = 842, M = 50;

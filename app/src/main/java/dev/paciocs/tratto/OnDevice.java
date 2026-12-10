@@ -545,6 +545,18 @@ final class OnDevice {
 
     interface Cloud { String run() throws IOException; }
 
+    /** Vero se a rispondere per primo sarà un modello sul tablet (Nano o scaricato), non Gemini online. */
+    static boolean deviceFirst(Context c, int pages) {
+        int m = mode(c);
+        if (m == CLOUD_ONLY) return false;
+        if (nano == -1) checkNano();
+        boolean nanoOk = nanoReady();
+        boolean local = localModel(c) != null;
+        if (!nanoOk && !local) return false;
+        boolean cloudOk = m != DEVICE_ONLY && Gemini.configured(c);
+        return !(cloudOk && pages > (nanoOk ? 1 : 4));
+    }
+
     /**
      * Risponde con la prima IA disponibile nell'ordine scelto; se una non ce la fa si passa alla successiva.
      * Con json il testo deve essere un oggetto JSON valido (altrimenti conta come errore e si prova la prossima).

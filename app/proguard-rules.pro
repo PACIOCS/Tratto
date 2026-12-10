@@ -19,3 +19,9 @@
 -dontwarn com.google.ai.edge.**
 # AICore (Gemini Nano) passa dati per riflessione
 -keep class com.google.mlkit.genai.** { *; }
+
+# Funzioni dei plugin (PluginAppActivity): la WebView chiama per nome i metodi @JavascriptInterface del ponte «Tratto».
+-keepclassmembers class * {
+    @android.webkit.JavascriptInterface <methods>;
+}
+-keepattributes RuntimeVisibleAnnotations

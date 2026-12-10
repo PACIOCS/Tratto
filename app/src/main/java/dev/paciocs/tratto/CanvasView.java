@@ -1277,7 +1277,7 @@ public class CanvasView extends View {
 
     private static final int STYLUS_BUTTONS = MotionEvent.BUTTON_STYLUS_PRIMARY | MotionEvent.BUTTON_STYLUS_SECONDARY
             | MotionEvent.BUTTON_SECONDARY | MotionEvent.BUTTON_TERTIARY;
-    private boolean btnDown, btnUsed;
+    private boolean btnDown, btnUsed, lastToolStylus;
     private long btnDownAt;
     public float lastPenX = -1, lastPenY = -1;
 
@@ -1303,10 +1303,24 @@ public class CanvasView extends View {
         return super.onGenericMotionEvent(e);
     }
 
+    // penne che, col tasto premuto, passano per un attimo a «gommino» mentre sono in aria
+    private boolean hoverEraser;
+    private long hoverEraserAt;
+
     @Override public boolean onHoverEvent(MotionEvent e) {
         if (isStylus(e, 0)) {
             lastPenX = e.getX(); lastPenY = e.getY();
             stylusButtons(e, false);
+            int ha = e.getActionMasked();
+            boolean er = e.getToolType(0) == MotionEvent.TOOL_TYPE_ERASER;
+            if (ha == MotionEvent.ACTION_HOVER_EXIT || ha == MotionEvent.ACTION_HOVER_ENTER) hoverEraser = false;
+            else if (er && !hoverEraser && lastToolStylus) { hoverEraser = true; hoverEraserAt = e.getEventTime(); }
+            else if (!er && hoverEraser) {
+                hoverEraser = false;
+                if (e.getEventTime() - hoverEraserAt < 1500 && host != null) host.onStylusButtonClick(e.getX(), e.getY());
+            }
+            if (ha == MotionEvent.ACTION_HOVER_ENTER) lastToolStylus = !er;
+            else if (!er) lastToolStylus = true;
             // la penna vicina serve solo al palm rejection: niente cursore e niente ridisegni,
             // così il sistema non lavora mentre la punta si avvicina per scrivere
             stylusSeen = true;
@@ -2421,6 +2435,29 @@ public class CanvasView extends View {
         }
         pg.touch();
         invalidate();
+    }
+
+    /** Inserisce un testo già pronto (per esempio da una funzione dei plugin) come casella di testo, al centro della vista. */
+    public void insertPlainText(String text) {
+        if (note == null || note.pages.isEmpty() || text == null || text.trim().isEmpty()) return;
+        int pi = currentPage();
+        Page pg = note.pages.get(pi);
+        TextItem t = newTextItem();
+        t.text = text;
+        float cy = (getHeight() / 2f - ty) / scale - pageTop[pi];
+        float cx = (getWidth() / 2f - tx) / scale - pageLeft[pi];
+        t.w = Math.max(200, pg.w * 0.7f);
+        t.x = note.whiteboard ? cx - t.w / 2 : (pg.w - t.w) / 2;
+        float h = t.bounds().height();
+        t.y = note.whiteboard ? cy - h / 2 : Math.max(10, Math.min(pg.h - h - 10, cy - h / 2));
+        ArrayList<Item> before = new ArrayList<>(pg.items);
+        pg.items.add(t);
+        pg.touch();
+        history.push(new History.PageItems(pg, before, pg.items));
+        ArrayList<Item> sel = new ArrayList<>();
+        sel.add(t);
+        setSelection(pi, sel);
+        changed();
     }
 
     public void insertImage(String file, int bw, int bh) {

@@ -1,8 +1,12 @@
 # Tratto
 
+<!-- avviso-build-esterna -->
+> **Build non ufficiale.** Questa repository pubblica contiene una versione di Tratto compilata e distribuita esternamente: non è la versione originale. La versione ufficiale è mantenuta in un repository separato.
+<!-- /avviso-build-esterna -->
+
 App Android per prendere appunti a mano su tablet con la penna: quaderni, lavagna infinita, testo, forme, audio e PDF.
 
-**Versione attuale: 0.5.** Scarica l'APK dalle [Release](../../releases). Le novità di ogni versione sono in [CHANGELOG.md](CHANGELOG.md).
+**Versione attuale: 1.6.** Scarica l'APK dalle [Release](../../releases). Le novità di ogni versione sono in [CHANGELOG.md](CHANGELOG.md).
 
 Esiste anche una [versione libera](https://github.com/PACIOCS/Tratto-FOSS) senza librerie proprietarie, pensata per F-Droid.
 
@@ -47,6 +51,30 @@ Esiste anche una [versione libera](https://github.com/PACIOCS/Tratto-FOSS) senza
 3. Le nuove versioni si installano sopra le vecchie e le note restano.
 
 Requisiti: Android 10 o successivo. Il riconoscimento della scrittura e la scansione dei documenti richiedono i servizi Google Play.
+
+## Come mettere un plugin
+
+I plugin aggiungono a Tratto tavolozze di colori, blocchi e basi per le mappe, strumenti per l'assistente di studio
+e **funzioni** (piccole app che si aprono da una nota e ci inseriscono un'immagine o un testo). Arrivano dalla
+raccolta della comunità [PACIOCS/Tratto-Plugins](https://github.com/PACIOCS/Tratto-Plugins): ogni plugin viene
+controllato da un bot e approvato dal maintainer, e l'app lo ricontrolla prima di installarlo.
+
+**Installarne uno**
+
+1. Apri **Impostazioni › Plugin** (oppure **Plugin** nella barra laterale).
+2. Cerca o filtra per tipo e tocca **Installa**.
+3. Le funzioni si usano da una nota: **Inserisci** e poi il nome della funzione. Girano isolate:
+   niente internet e nessun accesso ai tuoi file.
+4. Dalla stessa schermata puoi aggiornarli, disattivarli o rimuoverli.
+
+Per provare un plugin che stai scrivendo: **Plugin › ⋮ › Prova un plugin da file**.
+
+**Proporne uno**
+
+Fai un fork di [Tratto-Plugins](https://github.com/PACIOCS/Tratto-Plugins), aggiungi `plugins/<id>/plugin.json` e apri
+una pull request: il bot ti risponde con l'esito dei controlli. La guida passo passo, con un esempio per ogni tipo
+(funzioni comprese), è nel [README](https://github.com/PACIOCS/Tratto-Plugins#come-mettere-un-plugin) e in
+[CONTRIBUTING.md](https://github.com/PACIOCS/Tratto-Plugins/blob/main/CONTRIBUTING.md) della raccolta.
 
 ## Compilare dal codice
 

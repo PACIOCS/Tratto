@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.6
+
+#### Modifiche
+- **Importa da altre app:** su un PDF o un'immagine tocca Condividi e scegli Tratto. Si apre «Importa in Tratto», dove scegli se creare una nuova nota o aggiungere le pagine a una nota che hai già, se lasciare spazio per scrivere a destra o in basso, il titolo e la cartella.
+- **Plugin con funzioni vere:** nuovo tipo di plugin «Funzioni». Oltre a tavolozze, blocchi e basi, un plugin ora può aggiungere a Tratto uno strumento completo, anche uno che esegue codice. Lo strumento gira isolato, senza accesso a internet né ai tuoi file, e può inserire immagini e testo nella nota. Le funzioni installate si aprono da Inserisci nell'editor.
+- **Dispense in PDF dall'assistente:** chiedi «fammi una nota su…» e l'assistente prepara una dispensa impaginata (titolo, sezioni, riquadri da ricordare, tabelle, riepilogo) e la salva come nota in PDF su cui scrivere. Anche «Salva come nota» crea ora la dispensa impaginata.
+- **Assistente senza nota:** le domande libere («Chi era Carlo Magno?») hanno una risposta diretta; riassunto, spiegazione, mappa, flashcard e quiz funzionano anche su un argomento scritto da te.
+- **Risposte più asciutte:** l'assistente va al punto, senza frasi di cortesia, riepiloghi ripetuti o emoji.
+- **Mappe salvate da sole:** mentre lavori a una mappa Tratto la salva ogni 5 secondi; se esci o l'app si chiude, riaprendo la nota la mappa riparte da dove eri.
+
+#### Correzioni
+- **Mappe con l'IA sul tablet:** Gemma e Gemini Nano non riuscivano a creare la mappa; ora la scrivono come elenco e Tratto la trasforma in mappa. Vale anche per «Aggiungi idee» e per la mappa concettuale dell'assistente.
+- **Tasto della penna:** riconosciuto anche sulle penne che lo mandano come rotella, come tasto generico o passando un attimo a «gommino» (alcune Honor). Il test in Impostazioni › Penna e scrittura ora mostra anche questi segnali.
+
 ## 1.5
 
 #### Modifiche
