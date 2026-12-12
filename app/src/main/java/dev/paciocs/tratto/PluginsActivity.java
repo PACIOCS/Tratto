@@ -229,7 +229,7 @@ public class PluginsActivity extends Activity {
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         View ic = new View(this);
-        ic.setBackground(Sheet.icon(Plugins.APP.equals(local.type) && local.content != null ? Plugins.appIcon(local) : iconFor(local.type), Ui.ACCENT));
+        ic.setBackground(Sheet.icon(iconFor(local.type), Ui.ACCENT));
         top.addView(ic, new LinearLayout.LayoutParams(dp(24), dp(24)));
         LinearLayout tcol = new LinearLayout(this);
         tcol.setOrientation(LinearLayout.VERTICAL);
@@ -254,12 +254,10 @@ public class PluginsActivity extends Activity {
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(Gravity.END);
         if (installed) {
-            if (Plugins.APP.equals(local.type) && local.enabled)
-                actions.addView(button("Apri", true, () -> startActivity(new Intent(this, PluginAppActivity.class).putExtra("id", local.id))));
             if (remote != null && Plugins.compareVersions(remote.version, local.version) > 0)
                 actions.addView(button("Aggiorna a " + remote.version, true, () -> install(remote)));
             actions.addView(button("Rimuovi", false, () -> Ui.confirm(this, "Rimuovere «" + local.name + "»?",
-                    "Le mappe già fatte con i suoi blocchi restano come sono.", "Rimuovi", () -> { Plugins.uninstall(this, local.id); render(); })));
+                    removeNote(local.type), "Rimuovi", () -> { Plugins.uninstall(this, local.id); render(); })));
         } else {
             boolean tooNew = local.minApp > Plugins.versionCode(this);
             if (tooNew) {
@@ -271,12 +269,25 @@ public class PluginsActivity extends Activity {
         return c;
     }
 
+    /** Cosa resta togliendo il plugin: quello che ha messo nelle note è fatto di oggetti normali e rimane. */
+    private static String removeNote(String type) {
+        switch (type) {
+            case Plugins.ELEMENTS: return "Gli elementi già inseriti nelle note restano: sono tratti e testi normali.";
+            case Plugins.PAPERS: return "Le pagine che usano le sue carte restano uguali: ogni nota ne tiene una copia.";
+            case Plugins.PENS: return "Quello che hai scritto con le sue penne resta com'è.";
+            case Plugins.STUDY: return "Quello che i suoi strumenti hanno già scritto nelle note resta.";
+            default: return "Le mappe già fatte con i suoi blocchi restano come sono.";
+        }
+    }
+
     private static String iconFor(String type) {
         switch (type) {
             case Plugins.PALETTE: return "palette";
             case Plugins.BLOCKS: return "blocks";
             case Plugins.TEMPLATES: return "diagram";
-            case Plugins.APP: return "puzzle";
+            case Plugins.ELEMENTS: return "shapes";
+            case Plugins.PAPERS: return "templates";
+            case Plugins.PENS: return "pen";
             default: return "sparkle";
         }
     }
@@ -314,7 +325,7 @@ public class PluginsActivity extends Activity {
         bg.execute(() -> {
             try (java.io.InputStream in = getContentResolver().openInputStream(u)) {
                 byte[] b = Net.readAll(in);
-                if (b.length > Plugins.MAX_APP_BYTES) throw new Exception("Plugin troppo grande (massimo 512 KB)");
+                if (b.length > Plugins.MAX_BYTES) throw new Exception("Plugin troppo grande (massimo 64 KB)");
                 String err = Plugins.installLocal(this, b);
                 runOnUiThread(() -> {
                     if (err != null) Ui.toast(this, "Plugin non valido: " + err);

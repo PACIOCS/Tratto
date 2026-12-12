@@ -260,23 +260,36 @@ public final class StudyTools {
         n.paper = 0xFFFFFFFF;
         n.sizeIndex = 0;
         n.pages.clear();
-        float[] grid = Templates.lineGrid(Templates.LINES, Page.SIZES[0][1], false);
+        n.pages.addAll(textPages(markdown, n::newPage));
+        n.pageCount = n.pages.size();
+        store.save(n);
+        return n;
+    }
+
+    /**
+     * Il testo (senza simboli markdown) diviso su pagine a righe nuove, sulle righe del foglio.
+     * newPage dà una pagina vuota a righe (Templates.LINES) del formato voluto.
+     */
+    public static java.util.List<Page> textPages(String markdown, java.util.function.Supplier<Page> newPage) {
+        java.util.ArrayList<Page> out = new java.util.ArrayList<>();
+        Page first = newPage.get();
+        float pageH = first.h;
+        float[] grid = Templates.lineGrid(Templates.LINES, pageH, false);
         float top = grid[0], step = grid[1];
         String text = Markdown.plain(markdown);
         TextItem proto = new TextItem();
         proto.size = 24;
-        proto.w = Page.WIDTH - 2 * MARGIN;
+        proto.w = first.w - 2 * MARGIN;
         proto.lineStep = step * TextItem.linesFor(proto.size, step);
         TextPaint tp = new TextPaint(TextPaint.ANTI_ALIAS_FLAG);
         tp.setTextSize(proto.size);
         tp.setTypeface(TextItem.typeface(0));
         StaticLayout all = StaticLayout.Builder.obtain(text, 0, text.length(), tp, (int) proto.w)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL).build();
-        float pageH = Page.SIZES[0][1];
         int linesPerPage = Math.max(1, (int) ((pageH - top - 14 * Page.MM) / proto.lineStep));
         int line = 0, total = all.getLineCount();
         do {
-            Page p = n.newPage();
+            Page p = out.isEmpty() ? first : newPage.get();
             int last = Math.min(total, line + linesPerPage);
             int s = all.getLineStart(line), e = last > 0 ? all.getLineEnd(last - 1) : 0;
             String chunk = text.substring(s, e).replaceAll("\\s+$", "");
@@ -287,12 +300,10 @@ public final class StudyTools {
                 t.y = top + step - step * 0.12f - t.firstBaseline();
                 p.items.add(t);
             }
-            n.pages.add(p);
+            out.add(p);
             line = last;
         } while (line < total);
-        n.pageCount = n.pages.size();
-        store.save(n);
-        return n;
+        return out;
     }
 
     /** PDF A4 impaginato come una dispensa. */

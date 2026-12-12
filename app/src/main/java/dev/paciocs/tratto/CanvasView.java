@@ -2460,6 +2460,35 @@ public class CanvasView extends View {
         changed();
     }
 
+    /**
+     * Inserisce oggetti già pronti (per esempio un elemento dei plugin) al centro della vista, rimpiccioliti se non
+     * ci stanno, e li lascia selezionati per spostarli. items: coordinate locali con l'angolo in alto a sinistra in 0,0.
+     */
+    public void insertItems(List<Item> items, float bw, float bh) {
+        if (note == null || note.pages.isEmpty() || items.isEmpty()) return;
+        int pi = currentPage();
+        Page pg = note.pages.get(pi);
+        float viewW = getWidth() / scale, viewH = getHeight() / scale;
+        float maxW = note.whiteboard ? viewW * 0.8f : pg.w * 0.92f;
+        float maxH = note.whiteboard ? viewH * 0.8f : Math.min(pg.h * 0.92f, viewH * 0.9f);
+        float k = Math.min(1f, Math.min(maxW / Math.max(1f, bw), maxH / Math.max(1f, bh)));
+        float w = bw * k, h = bh * k;
+        float cy = (getHeight() / 2f - ty) / scale - pageTop[pi];
+        float cx = (getWidth() / 2f - tx) / scale - pageLeft[pi];
+        float left = note.whiteboard ? cx - w / 2 : Math.max(0, Math.min(pg.w - w, cx - w / 2));
+        float top = note.whiteboard ? cy - h / 2 : Math.max(0, Math.min(pg.h - h, cy - h / 2));
+        Matrix m = new Matrix();
+        m.postScale(k, k);
+        m.postTranslate(left, top);
+        for (Item it : items) it.transform(m, k);
+        ArrayList<Item> before = new ArrayList<>(pg.items);
+        pg.items.addAll(items);
+        pg.touch();
+        history.push(new History.PageItems(pg, before, pg.items));
+        setSelection(pi, new ArrayList<>(items));
+        changed();
+    }
+
     public void insertImage(String file, int bw, int bh) {
         int pi = currentPage();
         Page pg = note.pages.get(pi);

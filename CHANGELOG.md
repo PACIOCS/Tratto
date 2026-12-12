@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.8
+
+#### Modifiche
+- **Plugin dentro le note:** le «Funzioni» (mini-app che si aprivano in una finestra a parte) non ci sono più. Ora i plugin lavorano direttamente nella nota, e quello che ci mettono è fatto di tratti, testi e pagine normali: si sposta, si ricolora, si cancella e si esporta come il resto, e resta anche se togli il plugin.
+- **Elementi:** nuovo tipo di plugin. Da **Inserisci › Elementi** scegli fra riquadri per definizioni e formule, tabelle, checklist, pro e contro, frecce, linee del tempo, etichette… con l'anteprima. L'elemento compare al centro della pagina già selezionato, pronto da spostare o ridimensionare.
+- **Carte dai plugin:** nuovo tipo di plugin con modelli di pagina (righe, quadretti, puntini, riquadri, intestazioni). Si scelgono come gli altri, nella categoria **Dai plugin**. Ogni nota tiene una copia delle carte che usa, così resta uguale anche su un altro tablet o senza il plugin.
+- **Penne dai plugin:** nuovo tipo di plugin con penne ed evidenziatori pronti (tipo di tratto, colore e spessore). Sono in fondo alla scelta del tipo di tratto, sotto **Penne dei plugin**.
+- **Strumenti di studio nella nota:** da **Inserisci › Strumenti di studio** l'IA legge la pagina e scrive il risultato direttamente nella nota: un testo breve in una casella sulla pagina, uno lungo su pagine a righe nuove dopo quella. Gli strumenti che fanno mappe aprono l'editor delle mappe con lo strumento già scelto.
+- **Nuovi plugin nella raccolta:** «Elementi per studiare», «Carte per studiare» e «Penne per studiare».
+
 ## 1.7
 
 #### Modifiche

@@ -203,6 +203,7 @@ public class NoteStore {
         JSONObject o = new JSONObject(readText(m));
         Note n = new Note();
         n.dir = d;
+        PluginPapers.loadFromNote(d);
         n.id = o.getString("id");
         n.title = o.optString("title", "Senza titolo");
         n.subject = o.optString("subject", "");
@@ -288,7 +289,7 @@ public class NoteStore {
     }
 
     /** Fotografia della nota pronta da scrivere: si prepara sul thread dell'interfaccia, si scrive altrove. */
-    public static final class Snapshot { File dir; byte[] content; String meta; }
+    public static final class Snapshot { File dir; byte[] content; String meta; String papers; }
 
     public Snapshot snapshot(Note n) throws IOException {
         Snapshot s = new Snapshot();
@@ -298,6 +299,7 @@ public class NoteStore {
             java.io.ByteArrayOutputStream bos = new java.io.ByteArrayOutputStream(1 << 16);
             writeContent(n, new DataOutputStream(bos));
             s.content = bos.toByteArray();
+            s.papers = PluginPapers.jsonFor(n);
         }
         s.meta = metaJson(n);
         return s;
@@ -312,6 +314,8 @@ public class NoteStore {
             if (!tmp.renameTo(c)) { c.delete(); if (!tmp.renameTo(c)) throw new IOException("Salvataggio fallito"); }
         }
         writeTextAtomic(new File(s.dir, "meta.json"), s.meta);
+        // carte dei plugin usate dalla nota (così si vede uguale anche senza il plugin)
+        if (s.papers != null) writeTextAtomic(new File(s.dir, PluginPapers.FILE), s.papers);
     }
 
     public void save(Note n) throws IOException { write(snapshot(n)); }

@@ -126,10 +126,10 @@ public class PaperPicker extends LinearLayout {
 
     private void buildCategories() {
         catRow.removeAllViews();
-        for (int i = 0; i < Templates.CATEGORIES.length; i++) {
+        for (int i = 0; i < Templates.categoryCount(); i++) {
             final int idx = i;
             if (presetsOf(i).length == 0) continue;
-            TextView t = chip(Templates.CATEGORIES[i], i == category);
+            TextView t = chip(Templates.categoryName(i), i == category);
             t.setOnClickListener(v -> {
                 if (category == idx) return;
                 category = idx;

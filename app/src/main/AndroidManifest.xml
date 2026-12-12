@@ -113,12 +113,6 @@
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
 
-        <activity
-            android:name=".PluginAppActivity"
-            android:exported="false"
-            android:windowSoftInputMode="adjustResize"
-            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden" />
-
         <service
             android:name=".DriveBackup$Job"
             android:permission="android.permission.BIND_JOB_SERVICE"

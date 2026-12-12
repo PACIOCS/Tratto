@@ -1,5 +1,7 @@
 package dev.paciocs.tratto;
 
+import java.util.List;
+
 import android.graphics.Canvas;
 import android.graphics.DashPathEffect;
 import android.graphics.Paint;
@@ -31,6 +33,7 @@ public final class Templates {
             HABIT, BUDGET, MEETING, DIARY, BULLET, MUSIC_CLEF, TAB, STAFF_TAB, STORYBOARD, COMIC, COMIC_STRIP, SKETCH};
 
     public static String name(int t) {
+        if (PluginPapers.is(t)) return PluginPapers.name(t);
         switch (t) {
             case BLANK: return "Bianca";
             case LINES: return "Righe";
@@ -108,6 +111,7 @@ public final class Templates {
      * Vale per i fogli a righe e per quadretti e puntini. Sulla lavagna il motivo parte da 0.
      */
     public static float[] lineGrid(int t, float pageH, boolean whiteboard) {
+        if (PluginPapers.is(t)) return whiteboard ? null : PluginPapers.lines(t);
         float mm = Page.MM;
         float lines = 0, grid = 0;
         switch (t) {
@@ -155,6 +159,19 @@ public final class Templates {
             "Organizzazione", "Studio", "Musica", "Creatività"};
     /** Indice della categoria "Lavagna" (preset con carta lavagna). */
     public static final int CAT_BOARD = 4;
+    /** Categoria in più, dopo quelle fisse: le carte dei plugin installati. */
+    public static final int CAT_PLUGIN = CATEGORIES.length;
+
+    public static int categoryCount() { return CATEGORIES.length + 1; }
+
+    public static String categoryName(int i) { return i == CAT_PLUGIN ? "Dai plugin" : CATEGORIES[i]; }
+
+    private static Preset[] pluginPresets() {
+        List<PluginPapers.Spec> l = PluginPapers.offered();
+        Preset[] r = new Preset[l.size()];
+        for (int i = 0; i < r.length; i++) r[i] = new Preset(l.get(i).name, l.get(i).id, -1);
+        return r;
+    }
 
     private static final int[][] CAT_IDS = {
             {BLANK, LINES, MARGIN, GRID5, GRID10, DOTS, CORNELL, TODO},
@@ -197,6 +214,12 @@ public final class Templates {
 
     /** Id dei modelli di una categoria (per "Lavagna" quelli dei preset, anche ripetuti). */
     public static int[] inCategory(int categoryIndex) {
+        if (categoryIndex == CAT_PLUGIN) {
+            Preset[] ps = pluginPresets();
+            int[] r = new int[ps.length];
+            for (int i = 0; i < r.length; i++) r[i] = ps[i].template;
+            return r;
+        }
         if (categoryIndex < 0 || categoryIndex >= CATEGORIES.length) return new int[0];
         if (categoryIndex == CAT_BOARD) {
             int[] r = new int[BOARD_PRESETS.length];
@@ -208,6 +231,7 @@ public final class Templates {
 
     /** Preset di una categoria: per le categorie normali paper = -1 (mantieni la carta scelta). */
     public static Preset[] presets(int categoryIndex) {
+        if (categoryIndex == CAT_PLUGIN) return pluginPresets();
         if (categoryIndex < 0 || categoryIndex >= CATEGORIES.length) return new Preset[0];
         if (categoryIndex == CAT_BOARD) return BOARD_PRESETS.clone();
         int[] ids = CAT_IDS[categoryIndex];
@@ -218,6 +242,7 @@ public final class Templates {
 
     /** Categoria iniziale per un modello: le lavagne vanno in "Lavagna", poi la prima che lo contiene. */
     public static int categoryOf(int template, int paper) {
+        if (PluginPapers.is(template)) return CAT_PLUGIN;
         if (isBoard(paper)) for (Preset p : BOARD_PRESETS) if (p.template == template) return CAT_BOARD;
         for (int i = 0; i < CATEGORIES.length; i++) {
             if (i == CAT_BOARD) continue;
@@ -242,6 +267,19 @@ public final class Templates {
     private static boolean cDark;
     private static int cLine, cStrong, cFaint, cRed, cText, cTitle, cTint, cPaper;
 
+    /** Colori che seguono la carta, per le carte dei plugin: 0 righe, 1 forti, 2 leggere, 3 rosso, 4 testo, 5 titoli. */
+    static synchronized int token(int i, int paper) {
+        setColors(paper);
+        switch (i) {
+            case 1: return cStrong;
+            case 2: return cFaint;
+            case 3: return cRed;
+            case 4: return cText;
+            case 5: return cTitle;
+            default: return cLine;
+        }
+    }
+
     private static void setColors(int paper) {
         cDark = isDark(paper);
         cPaper = paper;
@@ -255,6 +293,7 @@ public final class Templates {
     }
 
     public static synchronized void draw(Canvas c, int t, float w, float h, int paper) {
+        if (PluginPapers.is(t)) { PluginPapers.draw(c, t, w, h, paper); return; }
         setColors(paper);
         boolean dark = isDark(paper);
         int lc = dark ? 0x5CFFFFFF : 0xFFB9C9DB;

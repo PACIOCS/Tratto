@@ -565,6 +565,37 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             g.addView(pv, gl);
         }
         box.addView(g);
+        java.util.List<Plugins.Pen> pens = Plugins.pens(this);
+        if (!pens.isEmpty()) {
+            box.addView(menuHeading("Penne dei plugin"));
+            GridLayout pg = new GridLayout(this);
+            pg.setColumnCount(2);
+            pg.setPadding(dp(8), dp(4), dp(8), dp(4));
+            for (Plugins.Pen p : pens) {
+                PenPreview pv = new PenPreview(p);
+                pv.setOnClickListener(v -> {
+                    if (p.highlighter) {
+                        selectTool(CanvasView.TOOL_HIGHLIGHTER);
+                        canvas.hlColor = p.color;
+                        canvas.hlWidth = p.width;
+                    } else {
+                        selectTool(CanvasView.TOOL_PEN);
+                        canvas.penStyle = p.style;
+                        canvas.penColor = p.color;
+                        canvas.penWidth = p.width;
+                    }
+                    refreshSwatches();
+                    refreshOptions();
+                    if (pw[0] != null) pw[0].dismiss();
+                });
+                GridLayout.LayoutParams gl = new GridLayout.LayoutParams();
+                gl.width = dp(124);
+                gl.height = dp(52);
+                gl.setMargins(dp(4), dp(4), dp(4), dp(4));
+                pg.addView(pv, gl);
+            }
+            box.addView(pg);
+        }
         pw[0] = showMenu(anchor, box, 288);
     }
     private MaxWidthLayout toolCard;
@@ -1840,14 +1871,20 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         final boolean sel;
         final String name;
         final Paint tp = new Paint(Paint.ANTI_ALIAS_FLAG);
-        PenPreview(int style, boolean sel) {
+        PenPreview(int style, boolean sel) { this(style, sel, Stroke.STYLE_NAMES[style], style == Stroke.NEON ? 0xFF00B8D4 : uiInk(canvas.penColor), 5f, false); }
+
+        /** Penna di un plugin: il suo colore e il suo spessore (limitato perché l'anteprima resti leggibile). */
+        PenPreview(Plugins.Pen p) { this(p.style, false, p.name, uiInk(p.color), Math.max(2f, Math.min(p.highlighter ? 16f : 9f, p.width * 1.5f)), p.highlighter); }
+
+        PenPreview(int style, boolean sel, String name, int color, float width, boolean highlighter) {
             super(EditorActivity.this);
             this.sel = sel;
-            name = Stroke.STYLE_NAMES[style];
+            this.name = name;
             sample = new Stroke();
             sample.style = style;
-            sample.color = style == Stroke.NEON ? 0xFF00B8D4 : uiInk(canvas.penColor);
-            sample.width = 5f;
+            sample.color = color;
+            sample.width = width;
+            if (highlighter) { sample.tool = Stroke.HIGHLIGHTER; sample.uniform = true; }
             for (int i = 0; i <= 40; i++) {
                 float x = 8 + i * 3.6f;
                 float y = 20 + (float) Math.sin(i / 40.0 * Math.PI * 2) * 9;
@@ -2492,27 +2529,20 @@ public class EditorActivity extends Activity implements CanvasView.Host {
     // ======================================================================= immagini
 
     private static final int REQ_SCAN = 14;
-    /** Funzioni dei plugin (PluginAppActivity): restituiscono un'immagine o un testo da inserire. */
-    private static final int REQ_PLUGIN_APP = 16;
 
     private void showInsertMenu(View anchor) {
         LinearLayout box = menuBox();
         final PopupWindow[] pw = new PopupWindow[1];
         box.addView(menuRow("diagram", "Mappa o diagramma", "Con blocchi pronti, basi da cui partire" + (DiagramAI.available() ? " o con l'IA" : ""), false,
                 v -> { if (pw[0] != null) pw[0].dismiss(); openDiagram(null, null); }));
-        java.util.List<Plugins.Info> apps = Plugins.apps(this);
-        if (apps.size() > 3) {
-            box.addView(menuRow("puzzle", "Funzioni dei plugin", apps.size() + " funzioni installate", false, v -> {
-                if (pw[0] != null) pw[0].dismiss();
-                Sheet s = new Sheet(this).heading("Funzioni dei plugin");
-                for (Plugins.Info a : apps) s.item(Plugins.appIcon(a), Plugins.appTitle(a), () -> openPluginApp(a.id));
-                s.show(anchor);
-            }));
-        } else for (Plugins.Info a : apps) {
-            String sub = Plugins.appDescription(a);
-            box.addView(menuRow(Plugins.appIcon(a), Plugins.appTitle(a), sub.isEmpty() ? "Funzione di " + a.author : sub, false,
-                    v -> { if (pw[0] != null) pw[0].dismiss(); openPluginApp(a.id); }));
-        }
+        java.util.List<Plugins.Element> els = Plugins.elements(this);
+        if (!els.isEmpty())
+            box.addView(menuRow("blocks", "Elementi", "Tabelle, riquadri, frecce… dai plugin: si modificano come il resto della nota", false,
+                    v -> { if (pw[0] != null) pw[0].dismiss(); showElements(anchor, els); }));
+        java.util.List<Plugins.StudyTool> tools = Plugins.studyTools(this);
+        if (!tools.isEmpty())
+            box.addView(menuRow("sparkle", "Strumenti di studio", "Dai plugin: l'IA legge la pagina e scrive il risultato nella nota", false,
+                    v -> { if (pw[0] != null) pw[0].dismiss(); showPluginTools(anchor, tools); }));
         box.addView(menuRow("image", "Immagine dalla galleria", null, false, v -> { if (pw[0] != null) pw[0].dismiss(); pickImage(); }));
         if (Ink.available(this))
             box.addView(menuRow("scan", "Scansiona documento", "Con la fotocamera, raddrizzato in automatico", false,
@@ -2591,14 +2621,6 @@ public class EditorActivity extends Activity implements CanvasView.Host {
             if (res == RESULT_OK && data != null) insertScannedPages(DocScanner.pagesFromResult(data));
             return;
         }
-        if (req == REQ_PLUGIN_APP) {
-            if (res != RESULT_OK || data == null) return;
-            String file = data.getStringExtra("file"), text = data.getStringExtra("text");
-            selectTool(CanvasView.TOOL_LASSO);
-            if (file != null) canvas.insertImage(file, data.getIntExtra("w", 1), data.getIntExtra("h", 1));
-            else if (text != null) canvas.insertPlainText(text);
-            return;
-        }
         if (res != RESULT_OK || data == null || data.getData() == null) return;
         Uri uri = data.getData();
         if (req == REQ_IMAGE) {
@@ -2620,20 +2642,154 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         }
     }
 
+    // ======================================================================= plugin
+
+    /** Elementi dei plugin: anteprime; quello scelto diventa tratti e caselle di testo nella pagina, già selezionati. */
+    private void showElements(View anchor, java.util.List<Plugins.Element> els) {
+        LinearLayout box = menuBox();
+        box.addView(menuHeading("Elementi"));
+        final PopupWindow[] pw = new PopupWindow[1];
+        int paper = note.pages.get(Math.min(canvas.currentPage(), note.pages.size() - 1)).paper;
+        GridLayout g = new GridLayout(this);
+        g.setColumnCount(3);
+        g.setPadding(dp(8), dp(4), dp(8), dp(4));
+        for (Plugins.Element e : els) {
+            LinearLayout card = new LinearLayout(this);
+            card.setOrientation(LinearLayout.VERTICAL);
+            card.setPadding(dp(6), dp(6), dp(6), dp(8));
+            card.setBackground(Ui.ripple(null, Ui.round(0x00000000, dp(12))));
+            android.widget.ImageView iv = new android.widget.ImageView(this);
+            iv.setImageBitmap(elementPreview(e, paper, dp(120), dp(84)));
+            iv.setBackground(Ui.outline(paper, Ui.LINE, Math.max(1, dp(1)), dp(8)));
+            iv.setClipToOutline(true);
+            card.addView(iv, new LinearLayout.LayoutParams(dp(120), dp(84)));
+            TextView name = Ui.text(this, e.name, 14, Ui.INK);
+            name.setSingleLine(true);
+            name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            name.setPadding(0, dp(4), 0, 0);
+            card.addView(name, new LinearLayout.LayoutParams(dp(120), -2));
+            TextView src = Ui.text(this, e.source, 12, Ui.MUTED);
+            src.setSingleLine(true);
+            src.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            card.addView(src, new LinearLayout.LayoutParams(dp(120), -2));
+            card.setContentDescription(e.name + (e.description.isEmpty() ? "" : ". " + e.description));
+            card.setOnClickListener(v -> {
+                if (pw[0] != null) pw[0].dismiss();
+                insertElement(e);
+            });
+            g.addView(card);
+        }
+        box.addView(g);
+        pw[0] = showMenu(anchor, box, 3 * 132 + 24);
+    }
+
+    private android.graphics.Bitmap elementPreview(Plugins.Element e, int paper, int w, int h) {
+        PluginElements.Built b = PluginElements.build(e.json, Templates.isDark(paper) ? 0xFFFFFFFF : 0xFF1B1B1F);
+        android.graphics.Bitmap bmp = android.graphics.Bitmap.createBitmap(w, h, android.graphics.Bitmap.Config.ARGB_8888);
+        Canvas c = new Canvas(bmp);
+        c.drawColor(paper);
+        Page tmp = new Page();
+        tmp.w = b.w; tmp.h = b.h; tmp.paper = paper;
+        tmp.items.addAll(b.items);
+        float pad = dp(8), k = Math.min((w - 2 * pad) / Math.max(1f, b.w), (h - 2 * pad) / Math.max(1f, b.h));
+        c.translate((w - b.w * k) / 2f, (h - b.h * k) / 2f);
+        c.scale(k, k);
+        Renderer.drawItems(c, tmp, f -> null, null);
+        return bmp;
+    }
+
+    private void insertElement(Plugins.Element e) {
+        commitText();
+        PluginElements.Built b = PluginElements.build(e.json, canvas.penColor);
+        if (b.items.isEmpty()) { Ui.toast(this, "Elemento vuoto"); return; }
+        selectTool(CanvasView.TOOL_LASSO);
+        canvas.insertItems(b.items, b.w, b.h);
+    }
+
+    /** Strumenti di studio dei plugin: il testo finisce nella pagina, le mappe si aprono nell'editor delle mappe. */
+    private void showPluginTools(View anchor, java.util.List<Plugins.StudyTool> tools) {
+        Sheet s = new Sheet(this).heading("Strumenti di studio");
+        for (Plugins.StudyTool t : tools) {
+            boolean map = "diagram".equals(t.output);
+            String sub = (t.description.isEmpty() ? (map ? "Crea una mappa" : "Scrive nella nota") : t.description) + " · " + t.source;
+            s.item(map ? "diagram" : "sparkle", t.name, sub, false, false, () -> {
+                if (map) openDiagram(null, null, t.name);
+                else DiagramAI.ready(this, true, () -> runPluginTool(t));
+            });
+        }
+        s.show(anchor);
+    }
+
+    private void runPluginTool(Plugins.StudyTool tool) {
+        commitText();
+        saveNow();
+        final int pi = Math.min(canvas.currentPage(), note.pages.size() - 1);
+        final java.util.concurrent.atomic.AtomicBoolean cancel = new java.util.concurrent.atomic.AtomicBoolean(false);
+        LinearLayout pb = new LinearLayout(this);
+        pb.setGravity(Gravity.CENTER_VERTICAL);
+        pb.setPadding(dp(24), dp(24), dp(24), dp(16));
+        pb.addView(new android.widget.ProgressBar(this), new LinearLayout.LayoutParams(dp(32), dp(32)));
+        TextView msg = Ui.text(this, tool.name + "…", 16, Ui.INK);
+        msg.setPadding(dp(16), 0, 0, 0);
+        pb.addView(msg);
+        AlertDialog dlg = new AlertDialog.Builder(this).setView(pb).setCancelable(false)
+                .setNegativeButton("Annulla", (d, w) -> cancel.set(true)).show();
+        new Thread(() -> {
+            String out = null, err = null;
+            try {
+                NoteContext.Pages pages = NoteContext.render(note, pi, pi);
+                Gemini.Request r = new Gemini.Request();
+                r.system = StudyTools.SYSTEM;
+                r.effort = Gemini.MEDIUM;
+                Gemini.Turn turn = new Gemini.Turn("user");
+                NoteContext.addTo(turn, note, pages);
+                turn.text("Compito: " + tool.prompt + "\n\nScrivi solo il risultato da mettere nella nota, senza preamboli né "
+                        + "commenti finali. Testo semplice: titoletti su una riga, elenchi con il trattino.");
+                r.turns.add(turn);
+                out = Gemini.generate(this, r);
+            } catch (Exception e) {
+                err = e.getMessage();
+            }
+            final String res = out, fail = err;
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                dlg.dismiss();
+                if (cancel.get()) return;
+                if (fail != null || res == null || res.trim().isEmpty()) {
+                    Ui.toast(this, fail != null ? "Non riuscito: " + fail : "Nessuna risposta");
+                    return;
+                }
+                insertAiText(res, pi);
+            });
+        }, "plugin-tool").start();
+    }
+
+    /** Testo dell'IA nella nota: se è corto in una casella sulla pagina, se è lungo su pagine a righe nuove dopo quella. */
+    private void insertAiText(String markdown, int pi) {
+        String plain = Markdown.plain(markdown).trim();
+        if (plain.isEmpty()) return;
+        if (note.whiteboard || plain.length() <= 700) {
+            selectTool(CanvasView.TOOL_LASSO);
+            canvas.insertPlainText(plain);
+            return;
+        }
+        java.util.List<Page> pages = StudyTools.textPages(markdown, () -> {
+            Page p = note.newPage();
+            p.template = Templates.LINES;
+            return p;
+        });
+        int at = pi;
+        for (Page p : pages) { canvas.addPageAfter(at, p); at++; }
+        Ui.toast(this, pages.size() == 1 ? "Aggiunta una pagina dopo questa" : "Aggiunte " + pages.size() + " pagine dopo questa");
+    }
+
     // ======================================================================= mappe
 
     /** Apre l'editor delle mappe: nuova (diagramId null) o da modificare. */
-    /** Apre una funzione dei plugin: quello che inserisce finisce in questa nota (vedi REQ_PLUGIN_APP). */
-    private void openPluginApp(String pluginId) {
-        commitText();
-        saveNow();
-        Intent i = new Intent(this, PluginAppActivity.class);
-        i.putExtra("id", pluginId);
-        i.putExtra("dir", note.dir.getAbsolutePath());
-        startActivityForResult(i, REQ_PLUGIN_APP);
-    }
+    void openDiagram(String diagramId, String oldFile) { openDiagram(diagramId, oldFile, null); }
 
-    void openDiagram(String diagramId, String oldFile) {
+    /** pluginTool: nome di uno strumento di studio dei plugin con cui creare subito la mappa con l'IA. */
+    void openDiagram(String diagramId, String oldFile, String pluginTool) {
         commitText();
         saveNow();
         Intent i = new Intent(this, DiagramActivity.class);
@@ -2642,6 +2798,7 @@ public class EditorActivity extends Activity implements CanvasView.Host {
         i.putExtra("page", canvas.currentPage());
         if (diagramId != null) i.putExtra("diagramId", diagramId);
         if (oldFile != null) i.putExtra("oldFile", oldFile);
+        if (pluginTool != null) { i.putExtra("ai", true); i.putExtra("pluginTool", pluginTool); }
         if (getIntent().getBooleanExtra("newDiagram", false)) {
             i.putExtra("ai", getIntent().getBooleanExtra("diagramAi", false));
             getIntent().removeExtra("newDiagram");

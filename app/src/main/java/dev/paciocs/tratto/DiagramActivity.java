@@ -761,12 +761,15 @@ public class DiagramActivity extends Activity implements DiagramView.Host {
         List<Plugins.StudyTool> tools = new ArrayList<>();
         for (Plugins.StudyTool t : Plugins.studyTools(this)) if ("diagram".equals(t.output)) tools.add(t);
         final int[] tool = {-1};
+        // aperta dalla nota con uno strumento dei plugin già scelto
+        String wanted = getIntent().getStringExtra("pluginTool");
+        if (wanted != null) for (int i = 0; i < tools.size(); i++) if (tools.get(i).name.equals(wanted)) { tool[0] = i; break; }
         if (!tools.isEmpty()) {
             box.addView(label("Strumento dei plugin (facoltativo)"));
             String[] names = new String[tools.size() + 1];
             names[0] = "Nessuno";
             for (int i = 0; i < tools.size(); i++) names[i + 1] = tools.get(i).name;
-            box.addView(chips(names, 0, i -> tool[0] = i - 1));
+            box.addView(chips(names, tool[0] + 1, i -> tool[0] = i - 1));
         }
         android.widget.ScrollView sv = new android.widget.ScrollView(this);
         sv.addView(box);

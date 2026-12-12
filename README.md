@@ -54,8 +54,10 @@ Requisiti: Android 10 o successivo. Il riconoscimento della scrittura e la scans
 
 ## Come mettere un plugin
 
-I plugin aggiungono a Tratto tavolozze di colori, blocchi e basi per le mappe, strumenti per l'assistente di studio
-e **funzioni** (piccole app che si aprono da una nota e ci inseriscono un'immagine o un testo). Arrivano dalla
+I plugin aggiungono a Tratto **elementi** da inserire nelle note (riquadri, tabelle, checklist, frecce…), **carte**
+per le pagine, **penne** pronte, **strumenti di studio** che scrivono il risultato nella nota, tavolozze di colori e
+blocchi e basi per le mappe. Sono solo dati, niente codice: quello che mettono in una nota diventa tratti, testi e
+pagine normali, che si modificano come il resto e restano anche togliendo il plugin. Arrivano dalla
 raccolta della comunità [PACIOCS/Tratto-Plugins](https://github.com/PACIOCS/Tratto-Plugins): ogni plugin viene
 controllato da un bot e approvato dal maintainer, e l'app lo ricontrolla prima di installarlo.
 
@@ -63,8 +65,8 @@ controllato da un bot e approvato dal maintainer, e l'app lo ricontrolla prima d
 
 1. Apri **Impostazioni › Plugin** (oppure **Plugin** nella barra laterale).
 2. Cerca o filtra per tipo e tocca **Installa**.
-3. Le funzioni si usano da una nota: **Inserisci** e poi il nome della funzione. Girano isolate:
-   niente internet e nessun accesso ai tuoi file.
+3. Elementi e strumenti di studio sono nel menu **Inserisci** della nota, le carte nella scelta della carta
+   (categoria **Dai plugin**), le penne nella scelta del tipo di tratto.
 4. Dalla stessa schermata puoi aggiornarli, disattivarli o rimuoverli.
 
 Per provare un plugin che stai scrivendo: **Plugin › ⋮ › Prova un plugin da file**.
@@ -73,7 +75,7 @@ Per provare un plugin che stai scrivendo: **Plugin › ⋮ › Prova un plugin d
 
 Fai un fork di [Tratto-Plugins](https://github.com/PACIOCS/Tratto-Plugins), aggiungi `plugins/<id>/plugin.json` e apri
 una pull request: il bot ti risponde con l'esito dei controlli. La guida passo passo, con un esempio per ogni tipo
-(funzioni comprese), è nel [README](https://github.com/PACIOCS/Tratto-Plugins#come-mettere-un-plugin) e in
+è nel [README](https://github.com/PACIOCS/Tratto-Plugins#come-mettere-un-plugin) e in
 [CONTRIBUTING.md](https://github.com/PACIOCS/Tratto-Plugins/blob/main/CONTRIBUTING.md) della raccolta.
 
 ## Compilare dal codice

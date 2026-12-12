@@ -64,6 +64,8 @@ public final class Ui {
         boolean d = pref == THEME_DARK || (pref == THEME_SYSTEM && sysDark);
         setPalette(d);
         a.setTheme(d ? R.style.Tratto_Dark : R.style.Tratto_Light);
+        // le carte dei plugin devono essere note prima di disegnare qualsiasi pagina
+        Plugins.installed(a);
     }
 
     /** Colori di barra di stato e navigazione coerenti col tema. Da chiamare dopo setContentView. */
